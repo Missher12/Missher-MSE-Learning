@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
-  statSync, symlinkSync, writeFileSync } from 'node:fs'
+  renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RebuildEngine } from './engine.mjs'
@@ -61,6 +61,23 @@ test('native format3 upgrade preserves old fields and leaves legacy source bytes
   assert.deepEqual(migrated.portableOldField, { version: 1, text: '旧文保留' })
   assert.equal(migrated.controls.userPaused, true)
   assert.deepEqual(readFileSync(legacy), legacyBytes)
+})
+
+test('a reopened store with object pages but no manifest cannot initialize an empty library', t => {
+  const root = temporary(t)
+  const store = new MemoryStore({ stateRoot: root })
+  store.transaction(doc => { doc.portableSentinel = '已保存的学习记录' })
+  const head = join(temporary(t), 'saved-manifest.json')
+  renameSync(store.path, head)
+  const before = readdirSync(root).sort()
+  const reopened = new MemoryStore({ stateRoot: root })
+  const unavailable = error => error.code === 'state_unavailable'
+  assert.throws(() => reopened.read(), unavailable)
+  assert.throws(() => reopened.stats(), unavailable)
+  assert.throws(() => reopened.transaction(() => assert.fail('missing head must block the writer')), unavailable)
+  assert.deepEqual(readdirSync(root).sort(), before)
+  renameSync(head, store.path)
+  assert.equal(reopened.read().portableSentinel, '已保存的学习记录')
 })
 
 test('native stored rule is recalled by a fresh engine in another project within 768 bytes', t => {

@@ -777,6 +777,10 @@ function writeV6DocumentImpl(root, doc, { previousManifest = null, sourceBytes =
   const seenEvents = doc.problemLoop?.seenEvents ?? []
   const bulk = previousV6 === null
   const changedEntries = entryChanges ?? []
+  // A recall view can update selected entries. Changes to collection membership require the full store.
+  if (partialEntries && previousV6 !== null) {
+    check(changedEntries.every(change => change.before !== null && change.after !== null), 'invalid_memory')
+  }
   const usageChanges = new Set(changedEntries.filter(usageOnlyEntryChange).map(change => change.id))
   const storedEntryChanges = changedEntries.filter(change => !usageChanges.has(change.id))
   const bulkEntries = bulk || !partialEntries && storedEntryChanges.length > 128

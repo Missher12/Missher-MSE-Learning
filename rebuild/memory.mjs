@@ -29,10 +29,11 @@
  * and re-importing the same content digest adds nothing.
  */
 import { createHash } from 'node:crypto'
+import { opendirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { LearningError, MAX_STORE_BYTES, check } from '../src/store.mjs'
 import { commitMemoryFile, prepareMemoryDirectory, readBoundedMemoryFileBytes, resolveMemoryDirectory,
-  withMemoryStoreLock, encodeMemoryDocument, decodeMemoryDocument, REQUEST_AUDIT_LIMIT }
+  withMemoryStoreLock, decodeMemoryDocument, REQUEST_AUDIT_LIMIT }
   from './storage.mjs'
 import { completedTidy, tidyBatch, tidyDay, tidyReader } from './idle-tidy.mjs'
 import { problemLoopValid, problemRowValid, ensureProblemLoop } from '../src/problems.mjs'
@@ -41,10 +42,10 @@ import { ADAPTIVE_TASK_OPERATION_IDS } from './adaptive-operations.mjs'
 import { MAX_RECALL_LINE_BYTES, RECALL_TOKEN_UNIT } from './recall-budget.mjs'
 import { MAX_RECALL_TOKEN_BUDGET, MIN_RECALL_TOKEN_BUDGET } from './recall-budget-constants.mjs'
 import { MAX_RECALL_TOTAL } from './recall.mjs'
-import { isV5Manifest, loadV5Document, writeV5Document, getV5Request, listV5Requests,
+import { isV5Manifest, loadV5Document, getV5Request, iterateV5Requests,
   getV5RequestMetadata, getV5LatestMaterialRequest, listV5RequestMetadata,
   getV5MigrationSource, readV5RecallCandidates,
-  v5StorageStats, v5DocumentFits, readStoredObject } from './storage-v5.mjs'
+  v5StorageStats, v5DocumentFits, readStoredObject, V5_OBJECT_PREFIX } from './storage-v5.mjs'
 import { isV6Manifest, loadV6Document, writeV6Document, readV6RecallCandidates,
   getV6MigrationSource, v6StorageStats, v6DocumentFits, v6StrategyHistoryKey,
   v6HasAdaptivePolicyHistory, v6HasRecallStrategyHistory, v6GetMethodHistory } from './storage-v6.mjs'
@@ -938,6 +939,21 @@ export function upgradeDocFormat(doc, now) {
   return doc
 }
 
+function hasStoredObjects(root) {
+  try {
+    const directory = opendirSync(root)
+    try {
+      for (let entry; (entry = directory.readSync()) !== null;) {
+        if (entry.name.startsWith(V5_OBJECT_PREFIX)) return true
+      }
+      return false
+    } finally { directory.closeSync() }
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw new LearningError('state_unavailable')
+  }
+}
+
 export class MemoryStore {
   // One bounded document with a private directory, exclusive cross-process writer lease, and an
   // explicit post-rename durability status. The public constructor/signatures stay unchanged.
@@ -965,22 +981,23 @@ export class MemoryStore {
     this.path = join(this.root, 'memory-v1.json')
     return this.root
   }
-  #readSnapshotAt(root, compareLogical = false, { recallPrompt = null, extraEntryIds = [],
-    includeRequests = true } = {}) {
-    let bytes
-    try { bytes = readBoundedMemoryFileBytes(join(root, 'memory-v1.json')) }
-    catch (error) {
-      if (error.storePresent === true || error.code !== 'ENOENT') this.hasObservedStore = true
-      if (error.code === 'ENOENT') {
-        if (this.hasObservedStore) throw new LearningError('state_unavailable')
-        return { doc: createDoc(), exists: false, bytes: null, manifest: null }
-      }
+  #readManifestBytes(root) {
+    try {
+      const bytes = readBoundedMemoryFileBytes(join(root, 'memory-v1.json'))
+      this.hasObservedStore = true
+      return bytes
+    } catch (error) {
+      // Object pages can outlive the manifest and the last process that observed it.
+      if (error.code === 'ENOENT' && !this.hasObservedStore && !hasStoredObjects(root)) return null
+      this.hasObservedStore = true
       if (error instanceof LearningError) throw error
       throw new LearningError('state_unavailable')
     }
-    this.hasObservedStore = true
+  }
+  #readSnapshotAt(root, { recallPrompt = null, extraEntryIds = [], includeRequests = true } = {}) {
+    const bytes = this.#readManifestBytes(root)
+    if (bytes === null) return { doc: createDoc(), exists: false, bytes, manifest: null }
     let doc
-    let logicalBody
     let manifest = null
     try {
       const parsed = JSON.parse(bytes.toString('utf8'))
@@ -1027,11 +1044,10 @@ export class MemoryStore {
       } else {
         doc = decodeMemoryDocument(bytes)
       }
-      if (compareLogical) logicalBody = JSON.stringify(doc)
       validateDoc(doc)
     }
     catch { throw new LearningError('invalid_memory') }
-    return { doc, exists: true, bytes, logicalBody, manifest }
+    return { doc, exists: true, bytes, manifest }
   }
   #attachRequestAccess(doc, root, manifest, changes = null) {
     if (manifest === null) return doc
@@ -1112,7 +1128,7 @@ export class MemoryStore {
   read() { return this.#readAt(this.#resolveRoot()) }
   readLight() {
     const root = this.#resolveRoot()
-    const snapshot = this.#readSnapshotAt(root, false, { includeRequests: false })
+    const snapshot = this.#readSnapshotAt(root, { includeRequests: false })
     return this.#attachRequestAccess(snapshot.doc, root, snapshot.manifest)
   }
   /** One validated document plus its exact bounded source bytes; reads never create or migrate. */
@@ -1131,12 +1147,12 @@ export class MemoryStore {
   #transaction(mutate, { recallPrompt = null, extraEntryIds = [], includeRequests = true } = {}) {
     const root = this.#resolveRoot({ writable: true })
     return withMemoryStoreLock(root, () => {
-      let source = this.#readSnapshotAt(root, true, { recallPrompt, extraEntryIds,
+      let source = this.#readSnapshotAt(root, { recallPrompt, extraEntryIds,
         includeRequests: recallPrompt === null && includeRequests })
       // The one-time format-5 → format-6 migration needs the full legacy ordered collections.
       // Subsequent format-6 recall transactions stay indexed and only open candidates.
       if (recallPrompt !== null && isV5Manifest(source.manifest)) {
-        source = this.#readSnapshotAt(root, true, { includeRequests })
+        source = this.#readSnapshotAt(root, { includeRequests })
       }
       const doc = source.doc
       const beforeDoc = structuredClone(doc)
@@ -1219,15 +1235,8 @@ export class MemoryStore {
   }
   #readRawManifest() {
     const root = this.#resolveRoot()
-    let bytes
-    try { bytes = readBoundedMemoryFileBytes(join(root, 'memory-v1.json')) }
-    catch (error) {
-      if (error.code === 'ENOENT' && !this.hasObservedStore) return { root, bytes: null, manifest: null }
-      if (error.storePresent === true || error.code !== 'ENOENT') this.hasObservedStore = true
-      if (error instanceof LearningError) throw error
-      throw new LearningError('state_unavailable')
-    }
-    this.hasObservedStore = true
+    const bytes = this.#readManifestBytes(root)
+    if (bytes === null) return { root, bytes, manifest: null }
     let parsed
     try { parsed = JSON.parse(bytes.toString('utf8')) }
     catch { throw new LearningError('invalid_memory') }
@@ -1257,12 +1266,13 @@ export class MemoryStore {
     if (manifest !== null) return getV5Request(root, manifest, ticket, row => check(requestValid(row), 'invalid_memory'))
     return this.#readSnapshotAt(root).doc.requests.find(row => row.ticket === ticket)
   }
-  listRequests() {
+  *iterateRequests() {
     const { root, bytes, manifest } = this.#readRawManifest()
-    if (bytes === null) return []
-    if (manifest !== null) return listV5Requests(root, manifest, row => check(requestValid(row), 'invalid_memory'))
-    return this.#readSnapshotAt(root).doc.requests
+    if (bytes === null) return
+    if (manifest === null) yield* this.#readSnapshotAt(root).doc.requests
+    else yield* iterateV5Requests(root, manifest, row => check(requestValid(row), 'invalid_memory'))
   }
+  listRequests() { return [...this.iterateRequests()] }
   listRequestMetadata(predicate = null) {
     const { root, bytes, manifest } = this.#readRawManifest()
     if (bytes === null) return []
@@ -1289,7 +1299,7 @@ export class MemoryStore {
   }
   readRecallView(prompt, extraIds = []) {
     const root = this.#resolveRoot()
-    const source = this.#readSnapshotAt(root, false, { recallPrompt: prompt, extraEntryIds: extraIds })
+    const source = this.#readSnapshotAt(root, { recallPrompt: prompt, extraEntryIds: extraIds })
     return this.#attachRequestAccess(source.doc, root, source.manifest)
   }
 }

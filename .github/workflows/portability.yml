@@ -47,5 +47,7 @@ jobs:
         run: node -p "JSON.stringify({platform:process.platform,arch:process.arch,node:process.versions.node})"
       - name: Native filesystem and learning core
         run: node --test rebuild/portability.test.mjs rebuild/continuity.test.mjs
+      - name: Indexed recall writes and complete snapshots
+        run: node --test --test-name-pattern="rotating full recall|indexed recall transaction|ignore obsolete|format-5 export and recovery" rebuild/storage-v6.test.mjs rebuild/memory-maintenance.test.mjs
       - name: Windows path semantics on every OS
         run: node --test --test-name-pattern="workspace containment|real foreground checker" rebuild/windows-compat.test.mjs

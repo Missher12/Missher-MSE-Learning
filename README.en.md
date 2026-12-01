@@ -2,6 +2,8 @@
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 
+**1.5.3** stops writes when an existing library loses its manifest. Backups verify and include every object needed by the current snapshot and can restore it to a new empty directory.
+
 **1.5.2** fixes a storage issue that could drop unrelated entries when recall receipts rotated. It keeps the current learning format, settings, and idle tidying.
 
 **1.5.1** tidies saved entries in small idle batches after the daily review hour and catches up on missed work. Expand a topic in Experiences to inspect original rules, conditions, exceptions and revision metadata within the same project and environment. When two selected rules have identical wording and conditions, only the first is shown and credited. Tidying uses no model calls.

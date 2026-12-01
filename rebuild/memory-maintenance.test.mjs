@@ -1,16 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createDoc, entryIdFor, MemoryStore } from './memory.mjs'
 import { V5_OBJECT_PREFIX, writeV5Document } from './storage-v5.mjs'
 
 const temporaryRoot = () => mkdtempSync(join(tmpdir(), 'mse-maintenance-test-'))
-const cliPath = new URL('../scripts/mse-maintenance.mjs', import.meta.url).pathname
+const cliPath = fileURLToPath(new URL('../scripts/mse-maintenance.mjs', import.meta.url))
 
 function entry(label, { status = 'retired', type = 'lesson', version = 1 } = {}) {
   const instruction = `维护快照中的 ${label} 规则原文`
@@ -143,6 +145,35 @@ test('format-6 export writes an exact private bundle and refuses to replace an e
   const refused = cli('export', ...state(root), '--output', output)
   assert.equal(refused.status, 1)
   assert.deepEqual(readFileSync(join(output, 'memory-v1.json')), before)
+})
+
+test('format-6 export and recovery ignore obsolete objects and retain the exact live document', t => {
+  const parent = temporaryRoot()
+  t.after(() => rmSync(parent, { recursive: true, force: true }))
+  const root = join(parent, 'store')
+  const output = join(parent, 'backup.bundle')
+  const destination = join(parent, 'copy')
+  const rule = entry('complete-orphan-copy', { type: 'rule', status: 'user_rule' })
+  const store = seed(root, doc => { doc.entries.push(rule); doc.futureExtension = 'old' })
+  const old = JSON.parse(readFileSync(store.path)).coreRefs.futureExtension
+  store.transaction(doc => { doc.futureExtension = 'new' })
+  const current = JSON.parse(readFileSync(store.path)).coreRefs.futureExtension
+  assert.notEqual(current, old)
+  const obsolete = `${V5_OBJECT_PREFIX}${old}.json`
+  writeFileSync(join(root, obsolete), 'unusable historical object')
+  const expected = store.read()
+
+  const exported = cli('export', ...state(root), '--output', output)
+  assert.equal(exported.status, 0, JSON.stringify(exported.output))
+  assert.equal(existsSync(join(output, obsolete)), false)
+  assert.equal(readFileSync(join(root, obsolete), 'utf8'), 'unusable historical object')
+
+  // Older exporters included unreachable files. Restoring still validates every live reference.
+  writeFileSync(join(output, obsolete), 'unusable historical object')
+  const restored = cli('recover-copy', '--input', output, '--state-root', destination)
+  assert.equal(restored.status, 0, JSON.stringify(restored.output))
+  assert.equal(existsSync(join(destination, obsolete)), false)
+  assert.deepEqual(new MemoryStore({ stateRoot: destination }).read(), expected)
 })
 
 test('archive-retired snapshots under the writer transaction and removes only explicit unreferenced retired ids', t => {
@@ -308,6 +339,21 @@ test('format-6 bundle recovery preserves every request body and the exact source
   assert.equal(restored.read().controls.userPaused, true)
 })
 
+test('request audit scan yields intact rows before reaching a missing later body', t => {
+  const parent = temporaryRoot()
+  t.after(() => rmSync(parent, { recursive: true, force: true }))
+  const root = join(parent, 'store')
+  const first = request(null, 1, true)
+  const last = request(null, 2, true)
+  const store = seed(root, doc => { doc.requests.push(first, last) })
+  const bodyHash = createHash('sha256').update(JSON.stringify(last)).digest('hex')
+  unlinkSync(join(root, `${V5_OBJECT_PREFIX}${bodyHash}.json`))
+  const scan = store.iterateRequests()
+  assert.deepEqual(scan.next(), { done: false, value: first })
+  assert.throws(() => scan.next(), error => error.code === 'invalid_memory')
+  assert.throws(() => store.listRequests(), error => error.code === 'invalid_memory')
+})
+
 test('recover-copy rejects a bundle missing a directly referenced recall page before target creation', t => {
   const parent = temporaryRoot()
   const root = join(parent, 'source')
@@ -340,7 +386,8 @@ test('format-5 export and recovery remain available for an older on-disk store',
   doc.format = 5
   const oldRule = entry('legacy-v5', { type: 'rule', status: 'user_rule' })
   doc.entries.push(oldRule)
-  writeV5Document(root, doc, { validateEntry: () => {} })
+  doc.requests.push(...Array.from({ length: 108 }, (_, index) => request(oldRule.id, index + 1, true)))
+  writeV5Document(root, doc, { validateEntry: () => {}, bootstrapRequests: doc.requests })
   const source = new MemoryStore({ stateRoot: root })
   assert.equal(source.read().format, 5)
   t.after(() => rmSync(parent, { recursive: true, force: true }))
@@ -351,7 +398,10 @@ test('format-5 export and recovery remain available for an older on-disk store',
   const recovered = cli('recover-copy', '--input', output, '--state-root', destination)
   assert.equal(recovered.status, 0)
   assert.equal(recovered.output.format, 5)
-  assert.deepEqual(new MemoryStore({ stateRoot: destination }).read().entries, [oldRule])
+  const copy = new MemoryStore({ stateRoot: destination })
+  assert.deepEqual(copy.read().entries, [oldRule])
+  assert.deepEqual(copy.listRequests(), source.listRequests())
+  assert.equal(copy.listRequests().length, 108)
 })
 
 test('recover-copy rejects a bundle missing a directly referenced turn-fact bucket before target creation', t => {

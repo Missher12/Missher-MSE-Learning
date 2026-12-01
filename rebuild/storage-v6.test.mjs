@@ -41,6 +41,21 @@ test('rotating full recall ledgers keeps entries outside the indexed recall view
   assert.deepEqual(after.turnUsage.slice(0, -1), before.turnUsage.slice(1))
 })
 
+test('an indexed recall transaction cannot delete an experience', t => {
+  const root = mkdtempSync(join(tmpdir(), 'mse-v6-recall-no-delete-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const engine = new RebuildEngine({ stateRoot: root })
+  const prompt = '保留 JSON 输入字段的原始顺序'
+  engine.recordCorrection({ text: prompt, sessionId: 'partial-transaction', turnId: '1' })
+  engine.recordCorrection({ text: '出门携带雨伞以防暴雨打湿衣物', sessionId: 'partial-transaction', turnId: '2' })
+  const before = readFileSync(engine.store.path)
+  assert.equal(engine.store.readRecallView(prompt).entries.length, 1)
+  assert.throws(() => engine.store.transactionRecall(prompt, doc => { doc.entries.pop() }),
+    error => error.code === 'invalid_memory')
+  assert.deepEqual(readFileSync(engine.store.path), before)
+  assert.equal(new MemoryStore({ stateRoot: root }).read().entries.length, 2)
+})
+
 function newProblem(template, index) {
   const id = hash(`growth150-problem-${index}`)
   return { ...structuredClone(template), id, key: id, evidence: [], count: 0,

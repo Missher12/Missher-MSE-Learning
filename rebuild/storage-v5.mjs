@@ -844,7 +844,7 @@ export function getV5LatestMaterialRequest(root, manifest, material) {
   return latest === undefined ? undefined : getV5RequestMetadata(root, manifest, latest.ticket)
 }
 
-export function listV5Requests(root, manifest, validateRequest = null) {
+function requestPointers(root, manifest) {
   check(Array.isArray(manifest?.requestIndexShards), 'invalid_memory')
   const pointers = []
   for (let bucket = 0; bucket < V5_BUCKETS; bucket += 1) {
@@ -852,25 +852,26 @@ export function listV5Requests(root, manifest, validateRequest = null) {
     if (reference !== null) walkRequestIndex(root, reference, 2, pointers)
   }
   check(pointers.length === manifest.requestCount, 'invalid_memory')
-  const rows = pointers.map(([ticket, bodyHash, metadata]) => {
+  return pointers
+}
+
+export function* iterateV5Requests(root, manifest, validateRequest = null) {
+  const pointers = requestPointers(root, manifest).sort((left, right) => left[2].sequence - right[2].sequence)
+  for (const [ticket, bodyHash, metadata] of pointers) {
     const row = readObject(root, bodyHash)
     check(row.ticket === ticket && JSON.stringify(indexedRequestMetadata(row, metadata.sequence))
       === JSON.stringify(metadata), 'invalid_memory')
     validateRequest?.(row)
-    return { row, sequence: metadata.sequence }
-  })
-  return rows.sort((left, right) => left.sequence - right.sequence).map(({ row }) => row)
+    yield row
+  }
+}
+
+export function listV5Requests(root, manifest, validateRequest = null) {
+  return [...iterateV5Requests(root, manifest, validateRequest)]
 }
 
 export function listV5RequestMetadata(root, manifest, predicate = null) {
-  check(Array.isArray(manifest?.requestIndexShards), 'invalid_memory')
-  const pointers = []
-  for (let bucket = 0; bucket < V5_BUCKETS; bucket += 1) {
-    const reference = manifest.requestIndexShards[bucket]
-    if (reference !== null) walkRequestIndex(root, reference, 2, pointers)
-  }
-  check(pointers.length === manifest.requestCount, 'invalid_memory')
-  return pointers.map(([ticket, , metadata]) => ({ ...metadata }))
+  return requestPointers(root, manifest).map(([, , metadata]) => ({ ...metadata }))
     .filter(row => predicate === null || predicate(row))
     .sort((left, right) => left.sequence - right.sequence)
 }
