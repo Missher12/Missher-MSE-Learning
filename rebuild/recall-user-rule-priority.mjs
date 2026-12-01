@@ -9,14 +9,15 @@ function isSavedUserRule(entries, offer) {
 }
 
 /** Share the turn's comparison without retaining an entry, scope, or admission across turns. */
-export function compareRecallWithUserRulePriority(entries, options = {}) {
-  const baseline = selectRecall(entries, options)
+export function compareRecallWithUserRulePriority(entries, options = {},
+  selectBaseline = selectRecall, selectCandidate = selectRecallNormalized) {
+  const baseline = selectBaseline(entries, options)
   // The normalizer changes only the log concept. If the normalized query has no log,
   // a change limited to this concept cannot affect relevance, exclusions, or ordering.
   if (!normalizedView(options.prompt).semantic.includes(NORMALIZATION_RULE.conceptId)) {
     return { selection: baseline, candidate: null }
   }
-  const candidate = selectRecallNormalized(entries, options)
+  const candidate = selectCandidate(entries, options)
   const baselineOffers = new Set(baseline.offered.map(offerKey))
   const additions = candidate.offered.filter(row => !baselineOffers.has(offerKey(row)))
   if (additions.length === 0 || additions.some(row => !isSavedUserRule(entries, row))) {

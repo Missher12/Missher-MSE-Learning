@@ -1,7 +1,8 @@
 /** Token estimate and bounded line packing for the DSH Memory recall budget. */
+import { compareRecallWithUserRulePriority } from './recall-user-rule-priority.mjs'
 import { methodNeedsGuard } from './evolution.mjs'
 import { MAX_GUARDS_PER_TURN, MAX_METHODS_PER_TURN, MAX_RECALL_TOTAL,
-  packRecall, rankForRecall, rankForRecallNormalized, NORMALIZATION_RULE, normalizedView }
+  packRecall, rankForRecall, rankForRecallNormalized }
   from './recall.mjs'
 import { MAX_RECALL_TOKEN_BUDGET, MIN_RECALL_TOKEN_BUDGET } from './recall-budget-constants.mjs'
 
@@ -50,7 +51,6 @@ export function sameRecallBudget(left, right) {
 }
 
 const versionKey = row => `${row.id}\u0000${row.version}`
-const offerKey = row => `${row.id}\u0000${row.version}\u0000${row.mode ?? 'method'}`
 
 function selectPacked(ranked, { maxTokens, maxMethods = MAX_METHODS_PER_TURN,
   maxGuards = MAX_GUARDS_PER_TURN, excludeOffers = [], now = Date.now(), guardAdmit = null } = {}) {
@@ -99,28 +99,9 @@ export function selectRecallByTokens(entries, options = {}) {
   return { ranked, ...selectPacked(ranked, options) }
 }
 
-function isSavedUserRule(entries, offer) {
-  return offer.mode === 'method' && entries.some(entry => entry.id === offer.id
-    && entry.version === offer.version && entry.type === 'rule' && entry.status === 'user_rule')
-}
-
-/** Token-mode equivalent of the existing user-rule priority check. */
 export function compareRecallWithUserRulePriorityByTokens(entries, options = {}) {
-  const baseline = selectRecallByTokens(entries, options)
-  if (!normalizedView(options.prompt).semantic.includes(NORMALIZATION_RULE.conceptId)) {
-    return { selection: baseline, candidate: null }
-  }
-  const candidate = selectRecallByTokens(entries, { ...options, ranker: rankForRecallNormalized })
-  const baselineOffers = new Set(baseline.offered.map(offerKey))
-  const additions = candidate.offered.filter(row => !baselineOffers.has(offerKey(row)))
-  if (additions.length === 0 || additions.some(row => !isSavedUserRule(entries, row))) {
-    return { selection: baseline, candidate }
-  }
-  const candidateOffers = new Set(candidate.offered.map(offerKey))
-  const protectedBaseline = baseline.offered.filter(row => row.mode === 'guard'
-    || entries.find(entry => entry.id === row.id && entry.version === row.version)?.type !== 'rule')
-  return { selection: protectedBaseline.some(row => !candidateOffers.has(offerKey(row)))
-    ? baseline : candidate, candidate }
+  return compareRecallWithUserRulePriority(entries, options, selectRecallByTokens,
+    (rows, opts) => selectRecallByTokens(rows, { ...opts, ranker: rankForRecallNormalized }))
 }
 
 /** Residual same-turn selection uses this profile while preserving the frozen ranking rules. */

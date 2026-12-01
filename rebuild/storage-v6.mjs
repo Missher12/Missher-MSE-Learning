@@ -145,19 +145,42 @@ function lookupCollectionRoot(root, reference, key, cache = null) {
   return undefined
 }
 
-function walkCollection(root, reference, depth, rows, cache = null) {
-  if (reference === null) return
-  const node = collectionNode(root, reference, depth, cache)
-  if (node.kind === 'collection-leaf') { rows.push(...node.rows); return }
-  for (const selector of Object.keys(node.children).sort()) {
-    walkCollection(root, node.children[selector], depth + 1, rows, cache)
+// In-memory page depth travels with validated entries; a derived lookup never opens the source tree again.
+const entryPageDepth = new WeakMap()
+export function tidyPageFor(entry) {
+  const depth = entryPageDepth.get(entry)
+  return depth === undefined ? null : hash(entry.id).slice(0, depth)
+}
+
+export function* v6EntryPages(root, reference, prefix, after) {
+  if (reference === null || (prefix <= after && !after.startsWith(prefix))) return
+  const node = collectionNode(root, reference, prefix.length)
+  if (node.kind === 'collection-leaf') {
+    if (prefix > after) yield { prefix, entries: node.rows.map(row => row[2]) }
+    return
+  }
+  for (const key of Object.keys(node.children).sort()) {
+    yield* v6EntryPages(root, node.children[key], prefix + key, after)
   }
 }
 
-function collectionRows(root, roots, expectedCount) {
+function walkCollection(root, reference, depth, rows, cache = null, markEntries = false) {
+  if (reference === null) return
+  const node = collectionNode(root, reference, depth, cache)
+  if (node.kind === 'collection-leaf') {
+    if (markEntries) for (const row of node.rows) entryPageDepth.set(row[2], depth)
+    rows.push(...node.rows)
+    return
+  }
+  for (const selector of Object.keys(node.children).sort()) {
+    walkCollection(root, node.children[selector], depth + 1, rows, cache, markEntries)
+  }
+}
+
+function collectionRows(root, roots, expectedCount, markEntries = false) {
   const rows = []
   const cache = new Map()
-  for (const reference of roots) if (reference !== null) walkCollection(root, reference, 2, rows, cache)
+  for (const reference of roots) if (reference !== null) walkCollection(root, reference, 2, rows, cache, markEntries)
   check(rows.length === expectedCount, 'invalid_memory')
   rows.sort((left, right) => left[1] - right[1])
   check(new Set(rows.map(row => row[0])).size === rows.length
@@ -189,7 +212,7 @@ function lookupCollectionMany(root, roots, keys, cache = null) {
     if (node.kind === 'collection-leaf') {
       const keysNeeded = new Set(wanted)
       for (const row of node.rows) if (keysNeeded.has(row[0])) {
-        found.set(row[0], { sequence: row[1], value: row[2] })
+        found.set(row[0], { sequence: row[1], value: row[2], depth })
       }
       return
     }
@@ -694,7 +717,7 @@ export function loadV6Document(root, manifest, { validateEntry, validateProblem,
   includeAdaptiveHistory = true, includeStrategyHistory = true } = {}) {
   check(isV6Manifest(manifest), 'invalid_memory')
   const doc = { format: 6, updatedAt: manifest.updatedAt,
-    entries: includeEntries ? collectionRows(root, manifest.entryRoots, manifest.entryCount) : [],
+    entries: includeEntries ? collectionRows(root, manifest.entryRoots, manifest.entryCount, true) : [],
     requests: includeRequests ? manifest.requestProjection.map(projected => {
       const row = readV6Request(root, manifest, projected.ticket, validateRequest)
       check(row !== undefined, 'invalid_memory')
@@ -875,6 +898,7 @@ export function readV6RecallCandidates(root, manifest, prompt, { validateEntry, 
     const stored = loaded.get(id)
     check(stored !== undefined, 'invalid_memory')
     const entry = structuredClone(stored.value)
+    entryPageDepth.set(entry, stored.depth)
     const usage = usageById.get(id)
     if (usage !== undefined) {
       entry.injected = usage.injected

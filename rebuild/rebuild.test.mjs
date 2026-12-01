@@ -2094,6 +2094,34 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.match(lessons, /改插件必须在源码里修改/u, 'the FULL original text stays readable when opened')
       assert.match(lessons, /node --test 受影响文件/u)
 
+      const tidy = { exact: 'equal-condition', family: 'version',
+        label: '版本', labelEn: 'version' }
+      const grouped = { ...healthyView.entries[0], tidy, exclusions: '仅临时验收时除外' }
+      view = { ...healthyView, entries: [grouped, { ...grouped, id: 'duplicate-original-id' },
+        { ...grouped, id: 'related-original-id', applicability: '打包候选版时', tidy: { ...tidy, exact: 'candidate' } },
+        ...['JSON', 'CSV'].map(format => ({ ...grouped, instruction: '核对文件以后再保存副本。',
+          id: 'cross-' + format, applicability: '只在 ' + format + ' 文件导出时', exclusions: '',
+          tidy: { family: format, exact: format, textFamily: 'scoped-verbatim', label: format, labelEn: format } })),
+      ] }
+      cursor = 0
+      states.length = 0
+      effectRuns.length = 0
+      section.Page({ ...props, initialTab: 'lessons' })
+      await Promise.all(effectRuns)
+      for (let tick = 0; tick < 12; tick += 1) await Promise.resolve()
+      cursor = 0
+      const groupedTree = JSON.stringify(section.Page({ ...props, initialTab: 'lessons' }))
+      assert.match(groupedTree, /相同原文与条件/u)
+      assert.equal((groupedTree.match(/data-mse-disclosure":"group-/gu) ?? []).length, 2)
+      assert.match(groupedTree, /"data-mse-disclosure":"group-cross-JSON"/u)
+      assert.doesNotMatch(groupedTree, /"data-mse-disclosure":"group-cross-CSV"/u)
+      assert.match(groupedTree, /只在 JSON 文件导出时/u)
+      assert.match(groupedTree, /只在 CSV 文件导出时/u)
+      assert.match(groupedTree, /打包候选版时/u)
+      assert.match(groupedTree, /duplicate-original-id/u)
+      assert.match(groupedTree, /仅临时验收时除外/u)
+      view = healthyView
+
       // (4) 召回 tab: real receipt (offered version, outcome, bytes).
       cursor = 0
       states.length = 0

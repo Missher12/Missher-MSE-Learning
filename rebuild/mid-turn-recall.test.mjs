@@ -286,7 +286,7 @@ test('a late cancellation cannot undo an already settled failed turn, with or wi
   }
 })
 
-async function makeNativeHost(sessionIds) {
+async function makeNativeHost(sessionIds, config = {}) {
   const dir = root()
   const stateRoot = root()
   const sessions = new Map(sessionIds.map(id => [id,
@@ -301,7 +301,7 @@ async function makeNativeHost(sessionIds) {
   ctx.provide('llm', { async * stream() { throw new Error('unexpected provider call') } })
   ctx.provide('dshHomePath', name => join(stateRoot, name))
   await mountRegistryMirror(ctx, [{ path: realpathSync(dir), sessionIds }])
-  const fiber = ctx.registry.plugin(bundle, {})
+  const fiber = ctx.registry.plugin(bundle, config)
   await fiber
   const emit = (type, ...args) => ctx.emit(type, ...args)
   const enter = async (session, turn, step, messages) => {
@@ -709,4 +709,47 @@ test('cancellation closes pending state and parallel sessions keep their trigger
     await host.enter(second, 4, 3, [secondStart.message])
     assert.equal(queries.length, 2, 'session B can recall only after its own durable failure pair')
   } finally { host.fiber.dispose() }
+})
+
+
+test('an equivalent opening reserves its original budget before a later native todo guard', async () => {
+  const prompt = '检查 JSON 文件字段'
+  const instruction = '检查 JSON 文件字段时要求核对字段名称和顺序，导入和导出都要逐项核对，验收前请和原始数据比对'
+  const configs = [{ maxContextBytes: 322, maxContextTokens: null }, { maxContextTokens: 162 }]
+  for (const config of configs) {
+    const id = 'tidy-native-budget'
+    const host = await makeNativeHost([id], config)
+    try {
+      const { engine } = host
+      const session = host.sessions.get(id)
+      const saved = engine.recordCorrection({ sessionId: id, turnId: 'saved', text: instruction, applicability: prompt })
+      engine.store.transaction(doc => {
+        const rule = doc.entries.find(row => row.id === saved.id)
+        doc.entries.push({ ...rule, id: 'mem_' + '7'.repeat(24) },
+          { ...rule, id: 'mem_' + '8'.repeat(24), type: 'lesson', status: 'needs_revision',
+            instruction: '检查 JSON 文件字段的旧方法已经失败', recurrences: 1 })
+      })
+      const original = engine.prepare({ sessionId: id, turnId: 'baseline', prompt })
+      assert.equal(original.offered.length, 2)
+      assert.equal(engine.tidyIdle(Date.now(), 0).done, true)
+      let remaining
+      const select = engine.prepareMidTurnRecall.bind(engine)
+      engine.prepareMidTurnRecall = options => { remaining = options; return select(options) }
+      const { decision } = await host.start(session, 1, prompt)
+      assert.equal(decision.messages.flatMap(message => message.content ?? []).filter(part =>
+        part.type === 'text' && part.text.includes(instruction)).length, 1)
+      const receipt = engine.store.read().receipts.at(-1)
+      assert.equal(receipt.offered.length, 1)
+      await host.emit('session/event', session, session.append('todo/write', { todos: [{ status: 'in_progress', content: prompt }] }))
+      const next = await host.enter(session, 1, 2, [])
+      assert.equal(includesAdvice(next, '风险警示'), false)
+      const tokenMode = config.maxContextTokens !== null
+      const limit = tokenMode ? config.maxContextTokens : config.maxContextBytes
+      const field = tokenMode ? 'maxTokens' : 'maxBytes'
+      const cost = tokenMode ? 'contextTokens' : 'bytes'
+      assert.equal(remaining[field], limit - original[cost], 'actual native next-step selection receives the old residual limit')
+      const hypothetical = select({ ...remaining, [field]: limit - receipt[cost] })
+      assert.equal(hypothetical.offered.at(0)?.mode, 'guard', 'charging only the shortened output would add a warning')
+    } finally { host.fiber.dispose() }
+  }
 })

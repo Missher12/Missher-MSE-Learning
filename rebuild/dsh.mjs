@@ -987,16 +987,19 @@ export function apply(ctx, config = {}) {
     return manualReceipt(text, globalScope ? null : source.cwd, source.sessionId, condition)
   }
 
+  // Suppressed duplicates still reserve the original slots and IDs, while receipts carry only shown offers.
+  const reservedOffers = selection => [...(selection.offered ?? []), ...(selection.suppressed ?? [])]
+  const reservedCost = selection => selection.reservation ?? selection
   const remainingRecall = (state, reserved = []) => {
     if (state.budget?.unit !== engine.recallBudget?.unit) return null
     const tokenMode = state.budget?.unit === RECALL_TOKEN_UNIT
     const maxBytes = tokenMode ? 0 : Math.max(0,
       Math.min(768, state.maxBytes, engine.maxContextBytes, engine.recallBudget?.limit ?? 768)
-      - state.usedBytes - reserved.reduce((sum, selection) => sum + selection.bytes, 0))
+      - state.usedBytes - reserved.reduce((sum, selection) => sum + reservedCost(selection).bytes, 0))
     const maxTokens = tokenMode ? Math.max(0,
       Math.min(state.maxTokens, engine.recallBudget.limit)
-      - state.usedTokens - reserved.reduce((sum, selection) => sum + selection.contextTokens, 0)) : undefined
-    const pendingOffers = reserved.flatMap(selection => selection.offered)
+      - state.usedTokens - reserved.reduce((sum, selection) => sum + reservedCost(selection).contextTokens, 0)) : undefined
+    const pendingOffers = reserved.flatMap(reservedOffers)
     return {
       ...(tokenMode ? { maxTokens } : { maxBytes }),
       maxMethods: Math.max(0, 2 - state.methodCount - pendingOffers.filter(row => row.mode === 'method').length),
@@ -1007,11 +1010,11 @@ export function apply(ctx, config = {}) {
   const recallFits = (selection, budget) => selection?.ok === true && budget !== null
     && selection.offered.length > 0
     && selection.bytes === Buffer.byteLength(selection.context, 'utf8')
-    && (budget.maxTokens === undefined ? selection.bytes <= budget.maxBytes
-      : Number.isSafeInteger(selection.contextTokens) && selection.contextTokens <= budget.maxTokens)
-    && selection.offered.filter(row => row.mode === 'method').length <= budget.maxMethods
+    && (budget.maxTokens === undefined ? reservedCost(selection).bytes <= budget.maxBytes
+      : Number.isSafeInteger(selection.contextTokens) && reservedCost(selection).contextTokens <= budget.maxTokens)
+    && reservedOffers(selection).filter(row => row.mode === 'method').length <= budget.maxMethods
     && selection.offered.filter(row => row.mode === 'guard').length <= budget.maxGuards
-    && !selection.offered.some(offer => budget.excludeOffers.some(row => row.id === offer.id
+    && !reservedOffers(selection).some(offer => budget.excludeOffers.some(row => row.id === offer.id
       && row.version === offer.version))
   const selectSupplement = (session, state, prompt, { onlyUserRules = false, reserved = [],
     reportMiss = false } = {}) => {
@@ -1037,11 +1040,11 @@ export function apply(ctx, config = {}) {
       bytes: selected.bytes,
       ...(Number.isSafeInteger(selected.contextTokens) ? { contextTokens: selected.contextTokens } : {}),
       budget: state.budget === null ? null : { ...state.budget } })
-    if (state.budget?.unit === RECALL_TOKEN_UNIT) state.usedTokens += selected.contextTokens
-    else state.usedBytes += selected.bytes
-    state.methodCount += selected.offered.filter(row => row.mode === 'method').length
+    if (state.budget?.unit === RECALL_TOKEN_UNIT) state.usedTokens += reservedCost(selected).contextTokens
+    else state.usedBytes += reservedCost(selected).bytes
+    state.methodCount += reservedOffers(selected).filter(row => row.mode === 'method').length
     state.guardCount += selected.offered.filter(row => row.mode === 'guard').length
-    state.offered.push(...selected.offered)
+    state.offered.push(...reservedOffers(selected))
     decision.messages = [...decision.messages, message]
   }
   const rememberStage = (state, key) => {
@@ -1370,15 +1373,15 @@ export function apply(ctx, config = {}) {
       }
       const taskFeatures = Array.isArray(prepared.rsiProbe?.taskFeatures)
         ? prepared.rsiProbe.taskFeatures : adaptiveTaskFeatures(userText, taskContext)
-      const offered = Array.isArray(prepared.offered) ? prepared.offered : []
+      const offered = reservedOffers(prepared)
       midTurnStates.set(midTurnKey(sessionId, turn), {
         sessionId, turnId: String(turn), startSeq: midTurnStartSeq,
         taskFeatures, taskLabels: adaptiveTaskFeatureLabels(taskFeatures),
         budget: prepared.budget ?? null,
         maxBytes: prepared.budget?.unit === 'bytes' ? prepared.budget.limit
-          : Math.min(768, engine.maxContextBytes), usedBytes: prepared.bytes ?? 0,
+          : Math.min(768, engine.maxContextBytes), usedBytes: reservedCost(prepared).bytes ?? 0,
         maxTokens: prepared.budget?.unit === RECALL_TOKEN_UNIT ? prepared.budget.limit : 0,
-        usedTokens: prepared.budget?.unit === RECALL_TOKEN_UNIT ? prepared.contextTokens ?? 0 : 0,
+        usedTokens: prepared.budget?.unit === RECALL_TOKEN_UNIT ? reservedCost(prepared).contextTokens ?? 0 : 0,
         offered: offered.map(({ id, version, mode }) => ({ id, version, mode })),
         methodCount: offered.filter(row => row.mode !== 'guard').length,
         guardCount: offered.filter(row => row.mode === 'guard').length,
@@ -1442,19 +1445,11 @@ export function apply(ctx, config = {}) {
   // Queued OLD material (candidates, failure problems, daily facts) is re-checked against the
   // CURRENT host attribution before any provider dispatch: unverified sources keep history,
   // never ship, never loop, never block later legitimate corrections.
-  engine.setSourceGuard(candidateSessionId => {
-    const roots = workspaceRoots()
-    // FAIL CLOSED: unknown attribution is never permission to dispatch. "Unknown" also does
-    // NOT mean revoked — wake refuses BEFORE sweeping in that case, so rows stay pending and
-    // readable, and work continues once the registry is back (see wakeNow's guard).
+  engine.setSourceGuard((id, roots = workspaceRoots()) => attribution(id, roots),
+    () => (workspaceRoots() ?? []).flatMap(root => [...root.sessionIds]), workspaceRoots)
+  engine.setMaterialGuard((text, rowCwd, roots = workspaceRoots()) => {
     if (roots === null) return false
-    return roots.some(root => root.sessionIds.has(candidateSessionId))
-  }, () => (workspaceRoots() ?? []).flatMap(root => [...root.sessionIds]))
-  engine.setMaterialGuard((text, rowCwd) => {
-    const roots = workspaceRoots()
-    if (roots === null) return false // same closed posture as the source guard
-    const cwd = isAbsolutePath(rowCwd) ? rowCwd : null
-    return !textMentionsOutside(text, roots, cwd)
+    return !textMentionsOutside(text, roots, isAbsolutePath(rowCwd) ? rowCwd : null)
   })
 
   async function recoverPendingCorrectionRoutes() {
@@ -2274,6 +2269,9 @@ export function apply(ctx, config = {}) {
 
   disposers.push(ctx.on('session/event', (session, event) => {
     const sessionId = sessionIdOf(session)
+    if (event?.type === 'turn/start' || event?.type === 'turn/end' || event?.type === 'turn/cancel') {
+      engine.idleSince = Date.now()
+    }
     confirmMidTurnInjections(session, event, sessionId)
     if (!disposed && event?.type === 'todo/write') captureActivePlan(session, event.data?.todos)
     if (sessionId !== undefined && (event?.type === 'turn/end' || event?.type === 'turn/cancel')
@@ -2545,17 +2543,19 @@ export function apply(ctx, config = {}) {
     engine.sweepUnverifiedSources()
     work = engine.beginWork()
     if (work !== null) { await runBackground(work); return }
-    if (!engine.hasRoute()) return
     const now = Date.now()
-    const today = localDayKey(now)
-    if (new Date(now).getHours() >= dailyHour) {
-      const started = engine.beginReviewDay(today)
-      if (started?.ticket) { await runBackground(started); return }
+    if (engine.hasRoute()) {
+      if (new Date(now).getHours() >= dailyHour) {
+        const started = engine.beginReviewDay(localDayKey(now))
+        if (started?.ticket) { await runBackground(started); return }
+      }
+      for (const day of engine.store.read().digest.backlog) {
+        const started = engine.beginReviewDay(day)
+        if (started?.ticket) { await runBackground(started); return }
+      }
     }
-    for (const day of engine.store.read().digest.backlog) {
-      const started = engine.beginReviewDay(day)
-      if (started?.ticket) { await runBackground(started); return }
-    }
+    // One synchronous bounded slice, last in this joined wake. The next slice must win idle again.
+    if (now - engine.idleSince >= wakeMs) engine.tidyIdle(now, dailyHour)
   }
 
   function scheduleWake() {
@@ -2576,7 +2576,11 @@ export function apply(ctx, config = {}) {
       description: '保存一条长期用户规则，或从刚结束的任务中整理一条。',
       input: { hint: '[--global] [--when "适用场景"] [经验内容]' },
       recordInput: false,
-      handler: executeManualCommand,
+      handler: async (...args) => {
+        engine.idleSince = Date.now()
+        try { return await executeManualCommand(...args) }
+        finally { engine.idleSince = Date.now() }
+      },
     }))
     if (typeof commandFiber?.dispose === 'function') disposers.push(() => commandFiber.dispose())
   }

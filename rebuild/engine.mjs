@@ -45,6 +45,7 @@ import { mechanismKey, resolveMethodVersion, versionWindow, ensureMethodStats, a
   historyAdmission, historyRowPreview, methodAttribution, creditWindow, editionSources,
   sourceSnapshot }
   from './evolution.mjs'
+import { projectTidySelection, compareTidyReceipt } from './idle-tidy.mjs'
 import { compareRecallWithUserRulePriority } from './recall-user-rule-priority.mjs'
 import { compareRecallWithUserRulePriorityByTokens, RECALL_TOKEN_UNIT, resolveRecallBudget, sameRecallBudget,
   selectMidTurnRecallByTokens } from './recall-budget.mjs'
@@ -1864,6 +1865,7 @@ export class RebuildEngine {
     this.store = new MemoryStore({ stateRoot })
     this.stateRoot = stateRoot
     this.now = now
+    this.idleSince = now()
     this.maxContextBytes = maxContextBytes
     this.recallBudget = maxContextTokens === null ? null
       : resolveRecallBudget({ maxContextBytes, maxContextTokens })
@@ -1884,7 +1886,10 @@ export class RebuildEngine {
 
   /** The durable user pause lives IN the document: it survives wakes and restarts. */
   get paused() { return this.store.readLight().controls.userPaused === true }
-  setSettingsEnabled(enabled) { this.settingsEnabled = enabled === true }
+  setSettingsEnabled(enabled) {
+    if (this.settingsEnabled !== (enabled === true)) this.idleSince = this.now()
+    this.settingsEnabled = enabled === true
+  }
   setRecallBudget(budget) {
     check(isPlainObject(budget) && Number.isSafeInteger(budget.limit)
       && (budget.unit === RECALL_TOKEN_UNIT ? budget.limit >= MIN_RECALL_TOKEN_BUDGET
@@ -1897,7 +1902,9 @@ export class RebuildEngine {
   #blockedNow(doc) { return doc.controls.userPaused === true || this.settingsEnabled !== true }
   pause(paused) {
     check(typeof paused === 'boolean')
-    return this.store.transaction(doc => { doc.controls.userPaused = paused; return { ok: true, paused } })
+    const result = this.store.transaction(doc => { doc.controls.userPaused = paused; return { ok: true, paused } })
+    this.idleSince = this.now()
+    return result
   }
 
   /** The settings override: an explicit operator route. Otherwise the LAST route a real session's
@@ -2107,7 +2114,8 @@ export class RebuildEngine {
   }
 
   /** The host injects its workspace attribution as a permission predicate over session ids. */
-  setSourceGuard(fn, registeredSessions = null) {
+  setSourceGuard(fn, registeredSessions = null, workspaceSnapshot = null) {
+    this.workspaceSnapshot = workspaceSnapshot
     this.sourceGuard = typeof fn === 'function' ? fn : null
     this.adaptiveSourceSessions = typeof registeredSessions === 'function' ? registeredSessions : null
   }
@@ -2230,6 +2238,41 @@ export class RebuildEngine {
     })
   }
 
+  #tidyGuards() {
+    // One registry snapshot for this synchronous operation; normal ungrouped recall never opens it.
+    let sampled = false, snapshot
+    const roots = () => {
+      if (!sampled) { snapshot = this.workspaceSnapshot?.(); sampled = true }
+      return snapshot
+    }
+    const source = id => typeof id === 'string' && id !== '' && this.sourceGuard?.(id, roots()) === true
+    const material = text => this.materialGuard === null || this.materialGuard(text, null, roots()) === true
+    return { source, material, entry: entry => {
+      const sources = editionSources(entry)
+      return sources.length > 0 && sources.every(source)
+        && material(JSON.stringify([entry.instruction, entry.applicability, entry.exclusions, entry.lesson]))
+    } }
+  }
+
+  tidyIdle(now, dailyHour) {
+    if (this.busy || !this.settingsEnabled || !this.sourceGuard) return { done: false, pages: 0 }
+    try { return this.store.tidyIdle(now, dailyHour, this.#tidyGuards().entry) }
+    catch { this.noteCollectionSkip('idle_tidy_deferred'); return { done: false, pages: 0, deferred: true } }
+  }
+
+  #projectSelection(selection, entries, options, sessionId) {
+    if (!this.sourceGuard) return selection
+    const guards = this.#tidyGuards()
+    let get
+    try {
+      return projectTidySelection(selection, entries, entry => {
+        get ??= guards.source(sessionId) && guards.material(options.prompt)
+          ? this.store.tidyReader(guards.entry) : () => null
+        return get(entry)
+      }, { ...options, guardAdmit: guards.material })
+    } catch { return selection }
+  }
+
   /** Host reports WHY it skipped collecting (reason vocabulary only — never paths or content). */
   noteCollectionSkip(reason, workspaceCount = this.workspaceCount) {
     const key = String(reason).slice(0, 64)
@@ -2246,13 +2289,29 @@ export class RebuildEngine {
     }
     const lastDay = doc.digest.days[doc.digest.days.length - 1] ?? null
     const now = this.now()
+    const guards = this.#tidyGuards()
+    const readTidy = this.store.tidyReader(guards.entry)
+    const projections = new Map()
+    const getTidy = entry => {
+      if (!projections.has(entry.id)) projections.set(entry.id, readTidy(entry))
+      return projections.get(entry.id)
+    }
+    const entriesById = new Map(doc.entries.map(entry => [entry.id, entry]))
+    const facts = new Map(doc.turnFacts.map(fact => [fact.turnKey, fact]))
+    const histories = new Map()
+    for (const row of doc.methodHistory) {
+      if (!histories.has(row.entryId)) histories.set(row.entryId, [])
+      histories.get(row.entryId).push(row)
+    }
     return {
       activity: projectActivity(doc.entries, now),
       storage: { available: true, reason: this.store.lastCommitDurability === 'unconfirmed'
         ? 'durability_unconfirmed' : null },
       entries: doc.entries.filter(entry => entry.status !== 'retired').map(entry => ({
         id: entry.id, type: entry.type, status: entry.status, visibility: entry.visibility,
-        scopeHash: entry.originScope.slice(0, 12),
+        scopeHash: entry.originScope.slice(0, 12), environmentHash: entry.originEnvironment.slice(0, 12),
+        tidy: getTidy(entry),
+        ...(getTidy(entry) && entry.lesson?.failurePattern ? { failurePattern: entry.lesson.failurePattern } : {}),
         instruction: entry.instruction, applicability: entry.applicability,
         exclusions: entry.exclusions, version: entry.version, parentVersion: entry.parentVersion,
         injected: entry.injected, recurrences: entry.recurrences,
@@ -2264,7 +2323,7 @@ export class RebuildEngine {
         methodStats: versionWindow(entry, now),
         guard: methodNeedsGuard(entry, now),
         recentRevision: (() => {
-          const rows = (doc.methodHistory ?? []).filter(row => row.entryId === entry.id)
+          const rows = histories.get(entry.id) ?? []
           if (rows.length === 0) return null
           const last = rows.reduce((a, b) => (b.archivedAt >= a.archivedAt ? b : a))
           return { version: last.version, status: last.status, reason: last.reason, at: last.archivedAt }
@@ -2274,6 +2333,8 @@ export class RebuildEngine {
       // first, capped — the page never receives the raw store.
       recall: doc.receipts.slice(-20).reverse().map(row => ({
         at: row.at, bytes: row.bytes, settled: row.settled, outcome: row.outcome ?? null,
+        tidyComparison: compareTidyReceipt(row, facts.get(row.turnKey), entriesById, getTidy,
+          (id, text) => guards.source(id) && guards.material(text), guards.material),
         ...(row.contextTokens === undefined ? {} : { contextTokens: row.contextTokens }),
         ...(row.budgetUnit === undefined ? {} : { budgetUnit: row.budgetUnit, budgetLimit: row.budgetLimit }),
         // mode: 'method'|'guard'; null = a legacy receipt written before this field existed.
@@ -3075,14 +3136,14 @@ export class RebuildEngine {
       // lesson can ride an active todo cue without holding a tool dispatch.
       const entries = onlyUserRules ? doc.entries.filter(row => row.type === 'rule'
         && row.status === 'user_rule' && this.#materialOk(row.instruction, projectKey)) : doc.entries
-      const selection = tokenMode ? selectMidTurnRecallByTokens(entries, options)
-        : selectMidTurnRecall(entries, options)
+      const selection = this.#projectSelection(tokenMode ? selectMidTurnRecallByTokens(entries, options)
+        : selectMidTurnRecall(entries, options), entries, options, sessionId)
       if (selection.offered.length === 0) return { ok: true, context: '', bytes: 0, offered: [],
         ...(tokenMode ? { contextTokens: 0, budget: { ...this.recallBudget } } : {}),
         reason: max === 0 || (maxMethods === 0 && maxGuards === 0)
           ? '本回合召回预算已用完' : '没有找到适用于当前任务的经验' }
       return { ok: true, context: selection.lines.join(''), bytes: selection.bytes,
-        offered: selection.offered,
+        offered: selection.offered, ...(selection.suppressed && { suppressed: selection.suppressed, reservation: selection.reservation }),
         ...(tokenMode ? { contextTokens: selection.contextTokens, budget: { ...this.recallBudget } } : {}),
         reason: null }
     } catch (error) {
@@ -3335,14 +3396,22 @@ export class RebuildEngine {
               }
             } else if (shadowPolicies.length < 8) shadowPolicies.push(policy.id)
           }
+          // A live comparison has protected its own offers. An empty probe can record the projected baseline.
+          if (!strategyWriteAttempted && comparisons.length === 0 && !shadowPolicies.length
+            && !controlPolicies.length && !activePolicies.length) {
+            selected = this.#projectSelection(selected, doc.entries, selectorOptions, sessionId)
+          }
           const probe = { turnKey, scope: strategyScope, projectScope: scope, environment,
             session, query, taskQuery, features: queryFeatures, taskFeatures,
-            baselineOffers: offerProjection(adaptiveBaseline), offered: offerProjection(selected), shadowPolicies,
+            baselineOffers: offerProjection(selected.suppressed ? selected : adaptiveBaseline), offered: offerProjection(selected), shadowPolicies,
             controlPolicies: controlPolicies.slice(0, 8), activePolicies, comparisons,
             pending: [], ...(configuredBudget === null ? {} : { budget: { ...configuredBudget } }), at: now }
           adaptive.probes.push(probe)
           rsiProbeTrace = adaptiveProbeTrace(probe)
           adaptiveWriteAttempted = true
+        }
+        if (rsiProbeTrace === null && !strategyWriteAttempted) {
+          selected = this.#projectSelection(selected, doc.entries, selectorOptions, sessionId)
         }
         const { lines, bytes, offered } = selected
         if (offered.length > 0) {
@@ -3367,6 +3436,7 @@ export class RebuildEngine {
           }
         }
         return { ok: true, context: lines.join(''), bytes, offered, turnKey,
+          ...(selected.suppressed && { suppressed: selected.suppressed, reservation: selected.reservation }),
           ...(configuredBudget === null ? {} : { budget: { ...configuredBudget } }),
           ...(configuredBudget?.unit === RECALL_TOKEN_UNIT
             ? { contextTokens: selected.contextTokens } : {}),

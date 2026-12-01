@@ -1266,6 +1266,78 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const entries = view?.entries ?? []
     const shown = entries.filter(entry => (filter.type === '' || entry.type === filter.type)
       && (filter.status === '' || (statusLabels[entry.status] ?? entry.status) === filter.status))
+    const renderEntry = (entry, grouped = false) => disclosure(`e-${entry.id}`,
+      summaryText(grouped ? [entry.applicability,
+        entry.exclusions && (locale === 'en' ? 'Except ' : '例外 · ') + entry.exclusions]
+        .filter(Boolean).join(' · ') || entry.instruction : entry.instruction, 64),
+      h(React.Fragment, null, [
+        h('p', { key: 'full', className: 'mse-detail-text' }, entry.instruction),
+        definition('d', [
+          ['ID', entry.id],
+          [dict.version, `${entry.version}${entry.parentVersion ? ` ← ${entry.parentVersion}` : ''}`],
+          [dict.scope, entry.visibility === 'scoped'
+            ? `${dict.scopeScoped}（${entry.scopeHash ?? '—'}）` : dict.scopeGlobal],
+          [dict.filterStatus, statusLabels[entry.status] ?? entry.status],
+          [dict.injectedCount, String(entry.injected)],
+          [dict.recurrenceCount, String(entry.recurrences)],
+          [dict.updatedAt, dateText(entry.updatedAt)],
+          entry.environmentHash ? [locale === 'en' ? 'Environment' : '环境', entry.environmentHash] : null,
+          entry.exclusions ? [locale === 'en' ? 'Exceptions' : '例外', entry.exclusions] : null,
+          entry.evidenceHash ? [dict.evidenceHash, String(entry.evidenceHash).slice(0, 12)] : null,
+          entry.applicability ? [dict.applicabilityLine, entry.applicability] : null,
+          // EVOLUTION016: appended rows inside the SAME detail disclosure — no new page,
+          // no duplicated metadata column, no invented numbers.
+          [dict.versionWindowLabel, `${entry.methodStats?.version ?? entry.version} · `
+            + (entry.methodStats?.coverage === 'since_upgrade'
+              ? dict.coverageSinceUpgrade : dict.coverageComplete)],
+          [dict.windowInjected, `${entry.methodStats?.injected ?? 0} · `
+            + `${dict.recurrenceCount} ${entry.methodStats?.recurrences ?? 0} · `
+            + `${dict.windowChecks} ${entry.methodStats?.checkPasses ?? 0}/${entry.methodStats?.checkFails ?? 0}`],
+          entry.recentRevision
+            ? [dict.recentRevisionLabel, `v${entry.recentRevision.version} · `
+              + `${revisionLabels[entry.recentRevision.reason] ?? entry.recentRevision.reason} · ${dateText(entry.recentRevision.at)}`]
+            : [dict.recentRevisionLabel, dict.recentRevisionNone],
+        ], { left: true }),
+        entry.failurePattern ? h('p', { key: 'failure', className: 'mse-hint' },
+          [locale === 'en' ? 'Failure' : '失败情形', entry.failurePattern].join(' · ')) : null,
+        Array.isArray(entry.steps) && entry.steps.length > 0
+          ? h('p', { key: 's', className: 'mse-hint' },
+            `${dict.fixSteps}${colon}${entry.steps.join(locale === 'en' ? '; ' : '；')}`) : null,
+        entry.check?.check ? h('p', { key: 'c', className: 'mse-hint' },
+          [dict.checkMethod, entry.check.check, entry.check.expected].filter(Boolean).join(' · ')) : null,
+      ]), { id: `e-${entry.id}`, open: openEntry === entry.id,
+        onToggle: open => setOpenEntry(open ? entry.id : null), stackMeta: true,
+        meta: [typeLabels[entry.type] ?? entry.type, statusLabels[entry.status] ?? entry.status,
+          entry.guard ? dict.modeGuard : null,
+          entry.visibility === 'scoped' ? dict.scopeScoped : dict.scopeGlobal,
+          `v${entry.version}`] })
+    function renderFamilies() {
+      const groupBy = (rows, keyOf) => {
+        const groups = new Map()
+        for (const row of rows) {
+          const key = keyOf(row)
+          if (!groups.has(key)) groups.set(key, [])
+          groups.get(key).push(row)
+        }
+        return [...groups.values()]
+      }
+      const topic = row => row.tidy?.family ?? row.id
+      const singletons = new Set(groupBy(shown, topic).filter(rows => rows.length === 1).map(([row]) => row.id))
+      return groupBy(shown, row => singletons.has(row.id) ? row.tidy?.textFamily ?? row.id : topic(row))
+        .map(rows => {
+          const first = rows[0]
+          if (rows.length === 1) return renderEntry(first)
+          const title = singletons.has(first.id) ? first.instruction
+            : locale === 'en' ? first.tidy.labelEn : first.tidy.label
+          const details = groupBy(rows, row => row.tidy.exact).map(duplicates => duplicates.length === 1
+            ? renderEntry(duplicates[0], true) : disclosure('copies-' + duplicates[0].id,
+              locale === 'en' ? 'Identical conditions' : '相同原文与条件', duplicates.map(row => renderEntry(row, true)),
+              { meta: String(duplicates.length) }))
+          return disclosure('group-' + first.id, title, details, { id: 'group-' + first.id,
+            meta: [first.visibility === 'scoped' ? dict.scopeScoped : dict.scopeGlobal,
+              first.scopeHash, first.environmentHash, String(rows.length)].filter(Boolean).join(' · ') })
+        })
+    }
     const lessonsPanel = tab === 'lessons' && view !== null ? h(React.Fragment, { key: 'lessons' }, [
       h('h2', { key: 'sec', className: 'mse-section-title mse-lessons-heading' }, [
         h('span', { key: 't', className: 'mse-inline' }, [
@@ -1288,44 +1360,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         ]),
       ]),
       shown.length === 0 ? h('p', { key: 'ne', className: 'mse-empty' }, dict.noEntries)
-        : shown.map(entry => disclosure(`e-${entry.id}`,
-          summaryText(entry.instruction, 64),
-          h(React.Fragment, null, [
-            h('p', { key: 'full', className: 'mse-detail-text' }, entry.instruction),
-            definition('d', [
-              [dict.version, `${entry.version}${entry.parentVersion ? ` ← ${entry.parentVersion}` : ''}`],
-              [dict.scope, entry.visibility === 'scoped'
-                ? `${dict.scopeScoped}（${entry.scopeHash ?? '—'}）` : dict.scopeGlobal],
-              [dict.filterStatus, statusLabels[entry.status] ?? entry.status],
-              [dict.injectedCount, String(entry.injected)],
-              [dict.recurrenceCount, String(entry.recurrences)],
-              [dict.updatedAt, dateText(entry.updatedAt)],
-              entry.evidenceHash ? [dict.evidenceHash, String(entry.evidenceHash).slice(0, 12)] : null,
-              entry.applicability ? [dict.applicabilityLine, entry.applicability] : null,
-              // EVOLUTION016: appended rows inside the SAME detail disclosure — no new page,
-              // no duplicated metadata column, no invented numbers.
-              [dict.versionWindowLabel, `${entry.methodStats?.version ?? entry.version} · `
-                + (entry.methodStats?.coverage === 'since_upgrade'
-                  ? dict.coverageSinceUpgrade : dict.coverageComplete)],
-              [dict.windowInjected, `${entry.methodStats?.injected ?? 0} · `
-                + `${dict.recurrenceCount} ${entry.methodStats?.recurrences ?? 0} · `
-                + `${dict.windowChecks} ${entry.methodStats?.checkPasses ?? 0}/${entry.methodStats?.checkFails ?? 0}`],
-              entry.recentRevision
-                ? [dict.recentRevisionLabel, `v${entry.recentRevision.version} · `
-                  + `${revisionLabels[entry.recentRevision.reason] ?? entry.recentRevision.reason} · ${dateText(entry.recentRevision.at)}`]
-                : [dict.recentRevisionLabel, dict.recentRevisionNone],
-            ], { left: true }),
-            Array.isArray(entry.steps) && entry.steps.length > 0
-              ? h('p', { key: 's', className: 'mse-hint' },
-                `${dict.fixSteps}${colon}${entry.steps.join(locale === 'en' ? '; ' : '；')}`) : null,
-            entry.check?.check ? h('p', { key: 'c', className: 'mse-hint' },
-              `${dict.checkMethod}${colon}${entry.check.check}`) : null,
-          ]), { id: `e-${entry.id}`, open: openEntry === entry.id,
-            onToggle: open => setOpenEntry(open ? entry.id : null), stackMeta: true,
-            meta: [typeLabels[entry.type] ?? entry.type, statusLabels[entry.status] ?? entry.status,
-              entry.guard ? dict.modeGuard : null,
-              entry.visibility === 'scoped' ? dict.scopeScoped : dict.scopeGlobal,
-              `v${entry.version}`] })),
+        : renderFamilies(),
     ]) : null
 
     // ── 召回 ──────────────────────────────────────────────────────────────────────────────
@@ -1404,12 +1439,14 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         recall.map(item => disclosure(`r-${item.at}`,
           `${dateText(item.at)} · ${dict.offeredVersions} ${item.offered.length}`,
           definition('d', item.offered.map(o => {
-            const known = entries.find(entry => entry.id === o.id)
+            const known = entries.find(entry => entry.id === o.id && entry.version === o.version)
             return [known ? `${dict.summaryLabel} v${o.version}` : `${dict.historicalEntry} v${o.version}`,
               (known === undefined ? o.id : `${summaryText(known.instruction)}｜${o.id}`)
                 + (o.mode === 'guard' ? `｜${dict.modeGuard}` : '')
                 + (o.mode === null ? `｜${dict.modeLegacy}` : '')]
-          }), { left: true }),
+          }).concat(item.tidyComparison ? [[locale === 'en' ? 'Text estimate for saved offers' : '原回执文字估算',
+            locale === 'en' ? `${item.tidyComparison.offers} → ${item.tidyComparison.retained} lines`
+              : `${item.tidyComparison.offers} 行 → ${item.tidyComparison.retained} 行`]] : []), { left: true }),
           { id: `r-${item.at}`,
             meta: [item.settled ? dict.settledYes : dict.settledNo,
               item.outcome === null ? dict.outcomeUnknown : (outcomeLabels[item.outcome] ?? item.outcome),

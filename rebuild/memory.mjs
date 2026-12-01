@@ -34,6 +34,7 @@ import { LearningError, MAX_STORE_BYTES, check } from '../src/store.mjs'
 import { commitMemoryFile, prepareMemoryDirectory, readBoundedMemoryFileBytes, resolveMemoryDirectory,
   withMemoryStoreLock, encodeMemoryDocument, decodeMemoryDocument, REQUEST_AUDIT_LIMIT }
   from './storage.mjs'
+import { completedTidy, tidyBatch, tidyDay, tidyReader } from './idle-tidy.mjs'
 import { problemLoopValid, problemRowValid, ensureProblemLoop } from '../src/problems.mjs'
 import { PYTHON_RECEIPT_BIRTH_PROOF_MAX_BYTES, pythonReceiptBirthProofValid } from '../src/failure-evidence.mjs'
 import { ADAPTIVE_TASK_OPERATION_IDS } from './adaptive-operations.mjs'
@@ -43,7 +44,7 @@ import { MAX_RECALL_TOTAL } from './recall.mjs'
 import { isV5Manifest, loadV5Document, writeV5Document, getV5Request, listV5Requests,
   getV5RequestMetadata, getV5LatestMaterialRequest, listV5RequestMetadata,
   getV5MigrationSource, readV5RecallCandidates,
-  v5StorageStats, v5DocumentFits } from './storage-v5.mjs'
+  v5StorageStats, v5DocumentFits, readStoredObject } from './storage-v5.mjs'
 import { isV6Manifest, loadV6Document, writeV6Document, readV6RecallCandidates,
   getV6MigrationSource, v6StorageStats, v6DocumentFits, v6StrategyHistoryKey,
   v6HasAdaptivePolicyHistory, v6HasRecallStrategyHistory, v6GetMethodHistory } from './storage-v6.mjs'
@@ -947,6 +948,7 @@ export class MemoryStore {
     this.path = join(stateRoot, 'memory-v1.json')
     this.lastCommitDurability = 'none'
     this.hasObservedStore = false
+    this.tidyRepairs = new Set()
     this.onCommit = null
   }
   #recordCommit(durability) {
@@ -1233,6 +1235,21 @@ export class MemoryStore {
     if (parsed?.format === 6 && !isV6Manifest(parsed)) throw new LearningError('invalid_memory')
     return { root, bytes, manifest: isV6Manifest(parsed) ? parsed : isV5Manifest(parsed) ? parsed : null }
   }
+  tidyIdle(now, dailyHour, admit) {
+    const root = this.#resolveRoot()
+    const due = tidyDay(now, dailyHour)
+    const completed = completedTidy(root, due)
+    if (completed) return completed
+    return withMemoryStoreLock(root, () => {
+      const { manifest: current } = this.#readRawManifest()
+      if (!isV6Manifest(current) || !current.entryCount) return { done: true, pages: 0 }
+      if (current.activeRequests.length) return { done: false, pages: 0 }
+      const controls = readStoredObject(root, current.coreRefs.controls)
+      if (controls.userPaused) return { done: false, pages: 0 }
+      return tidyBatch(root, current, due, admit, row => check(entryValid(row), 'invalid_memory'), this.tidyRepairs)
+    })
+  }
+  tidyReader(admit) { return tidyReader(this.root, admit, this.tidyRepairs) }
   getRequest(ticket) {
     check(typeof ticket === 'string' && ticket.length > 0 && ticket.length <= 64, 'invalid_ticket')
     const { root, bytes, manifest } = this.#readRawManifest()

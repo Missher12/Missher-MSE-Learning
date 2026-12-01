@@ -2,6 +2,8 @@
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 
+**1.5.1** tidies saved entries in small idle batches after the daily review hour and catches up on missed work. Expand a topic in Experiences to inspect original rules, conditions, exceptions and revision metadata within the same project and environment. When two selected rules have identical wording and conditions, only the first is shown and credited. Tidying uses no model calls.
+
 MSE learns reusable corrections and failure lessons for DSH. **1.5.0** looks up relevant experience when a task becomes active in the plan. Native writes and replacements also check saved user rules before changing gradients, colors, layout, typography, motion, or project configuration. When a new rule fits the budget, the first edit waits for the next model step to receive the reminder.
 
 Format 6 uses bounded pages without total-count caps on entries, failure problems, revision history, or live dedupe identities. Per-row fields, evidence, and hot state remain bounded; pages stay within 256 KiB and the manifest and other objects within 2 MiB. The complete request history is retained; 96 rows remain only the hot projection. Older format 3/4/5 stores remain readable, pure reads preserve their original bytes, and the first real write migrates recoverably. Export and archive use a directory bundle containing the manifest and data pages, and recovery validates all references first. Recall scoring and order, plus the limit of two methods and one warning, are unchanged.
