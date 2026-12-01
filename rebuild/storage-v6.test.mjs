@@ -12,6 +12,35 @@ import { entryRecallFeatures } from './recall-index.mjs'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 
+test('rotating full recall ledgers keeps entries outside the indexed recall view', t => {
+  const root = mkdtempSync(join(tmpdir(), 'mse-v6-receipt-rotation-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const engine = new RebuildEngine({ stateRoot: root, maxContextTokens: 1024 })
+  const prompt = '保留 JSON 输入字段的原始顺序'
+  const sessionId = 'receipt-rotation'
+  engine.recordCorrection({ text: prompt, sessionId, turnId: '1' })
+  engine.recordCorrection({ text: '出门携带雨伞以防暴雨打湿衣物', sessionId, turnId: '2' })
+  const prepare = turnId => engine.prepare({ sessionId, turnId, projectKey: '/repo', prompt })
+  assert.equal(prepare('3').offered.length, 1)
+  engine.store.transaction(doc => {
+    const sample = doc.receipts[0]
+    doc.receipts = Array.from({ length: 256 }, (_, i) => {
+      const turnKey = hash('receipt-' + i)
+      return { ...sample, id: turnKey, turnKey }
+    })
+    doc.turnUsage = doc.receipts.slice(-128).map(({ turnKey, at }) => ({ turnKey, at }))
+  })
+
+  const before = engine.store.read()
+  assert.equal(before.entries.length, 2)
+  assert.equal(engine.store.readRecallView(prompt).entries.length, 1)
+  assert.equal(prepare('4').offered.length, 1)
+  const after = new MemoryStore({ stateRoot: root }).read()
+  assert.deepEqual(after.entries.map(row => row.id), before.entries.map(row => row.id))
+  assert.deepEqual(after.receipts.slice(0, -1), before.receipts.slice(1))
+  assert.deepEqual(after.turnUsage.slice(0, -1), before.turnUsage.slice(1))
+})
+
 function newProblem(template, index) {
   const id = hash(`growth150-problem-${index}`)
   return { ...structuredClone(template), id, key: id, evidence: [], count: 0,

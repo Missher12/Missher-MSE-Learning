@@ -6,7 +6,7 @@ import { LearningError, MAX_STORE_BYTES, check } from '../src/store.mjs'
 import { commitMemoryFile, syncMemoryDirectory } from './storage.mjs'
 import { V5_BUCKETS, V5_TURN_FACT_BUCKETS, V5_REQUEST_PROJECTION_LIMIT,
   readStoredObject, readStoredObjectValue, putStoredObject, withStoredObjectBatch, syncStoredObjects,
-  updateStoredRequestIndex, getV5MigrationSource, v5RequestObjectReferences } from './storage-v5.mjs'
+  updateStoredRequestIndex, getV5MigrationSource, isV5Manifest, v5RequestObjectReferences } from './storage-v5.mjs'
 import { entryRecallFeatures, queryRecallFeatures } from './recall-index.mjs'
 
 export const V6_STORAGE_SCHEMA = 'mse-growth-store-v1'
@@ -733,9 +733,10 @@ export function loadV6Document(root, manifest, { validateEntry, validateProblem,
     doc.recallStrategyHistory = collectionRows(root, manifest.recallStrategyHistoryRoots,
       manifest.recallStrategyHistoryCount)
   }
-  doc.receipts = manifest.hotState.receipts
-  doc.midTurnReceipts = manifest.hotState.midTurnReceipts
-  doc.turnUsage = manifest.hotState.turnUsage
+  // A transaction may append before trimming. The committed manifest must stay valid throughout.
+  doc.receipts = structuredClone(manifest.hotState.receipts)
+  doc.midTurnReceipts = structuredClone(manifest.hotState.midTurnReceipts)
+  doc.turnUsage = structuredClone(manifest.hotState.turnUsage)
   if (includeEntries) applyEntryUsage(doc.entries, manifest.hotState,
     row => check(validateEntry?.(row) !== false, 'invalid_memory'))
   if (includeProblems && manifest.problemHeader !== null) {
@@ -767,6 +768,7 @@ function writeV6DocumentImpl(root, doc, { previousManifest = null, sourceBytes =
   adaptiveHistoryChanges = null, recallStrategyHistoryChanges = null, seenEventChanges = null, requestChanges = [],
   bootstrapRequests = null, partialEntries = false } = {}) {
   const previousV6 = isV6Manifest(previousManifest) ? previousManifest : null
+  check(previousManifest === null || previousV6 !== null || isV5Manifest(previousManifest), 'invalid_memory')
   const entries = doc.entries ?? []
   const problems = doc.problemLoop?.problems ?? []
   const methodHistory = doc.methodHistory ?? []
