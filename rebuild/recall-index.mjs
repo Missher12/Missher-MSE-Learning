@@ -1,6 +1,6 @@
 /** Conservative recall candidate index. It never scores or admits an entry; recall.mjs remains authoritative. */
 import { createHash } from 'node:crypto'
-import { analyze } from '../src/recall.mjs'
+import { ALIAS_GROUPS, analyze } from '../src/recall.mjs'
 import { normalizedView } from './recall.mjs'
 
 export const RECALL_INDEX_SHARDS = 256
@@ -11,15 +11,15 @@ const typed = (kind, value) => {
   return full.length <= 128 ? full : `${kind}:~${featureHash(value)}`
 }
 
+// An alias ID that is not itself an alias form can also appear as an ordinary word.
+// The full scorer can count both occurrences. Legacy postings only record presence,
+// so a hit on such a feature must reach the scorer even if it is the only posting.
+const aliasForms = new Set(ALIAS_GROUPS.flatMap(group => group.forms))
+const aliasLiteralFeatures = new Set(ALIAS_GROUPS.filter(group => !aliasForms.has(group.id))
+  .map(group => typed('s', group.id)))
+
 export function entryRecallFeatures(entry) {
-  const text = `${entry.applicability} ${entry.instruction} ${entry.lesson?.failurePattern ?? ''}`
-  const features = new Set()
-  for (const body of [analyze(text), normalizedView(text)]) {
-    for (const value of body.semantic) if (!body.weak.has(value)) features.add(typed('s', value))
-    for (const value of body.bigrams) features.add(typed('b', value))
-    for (const value of body.formats) features.add(typed('f', value))
-  }
-  return features
+  return queryRecallFeatures(`${entry.applicability} ${entry.instruction} ${entry.lesson?.failurePattern ?? ''}`)
 }
 
 export function queryRecallFeatures(prompt) {
@@ -80,16 +80,22 @@ export function updateRecallIndex(index, changes) {
 }
 
 export function recallCandidates(index, prompt) {
-  const queryFeatures = queryRecallFeatures(prompt)
+  return recallCandidatesFromFeatures(queryRecallFeatures(prompt),
+    feature => index?.[shardFor(feature)]?.get(feature) ?? [])
+}
+
+export function recallCandidatesFromFeatures(features, postingsFor) {
   const formatIds = new Set()
   const bigramIds = new Set()
   const strongCounts = new Map()
-  for (const feature of queryFeatures) {
-    const shard = index?.[shardFor(feature)]
-    const ids = shard?.get(feature) ?? []
+  for (const feature of features) {
+    const ids = postingsFor(feature)
     if (feature.startsWith('f:')) for (const id of ids) formatIds.add(id)
     else if (feature.startsWith('b:')) for (const id of ids) bigramIds.add(id)
-    else if (feature.startsWith('s:')) for (const id of ids) strongCounts.set(id, (strongCounts.get(id) ?? 0) + 1)
+    else if (feature.startsWith('s:')) {
+      const maximumMatches = aliasLiteralFeatures.has(feature) ? 2 : 1
+      for (const id of ids) strongCounts.set(id, (strongCounts.get(id) ?? 0) + maximumMatches)
+    }
   }
   const ids = new Set(formatIds)
   for (const [id, count] of strongCounts) if (count >= 2 || (count >= 1 && bigramIds.has(id))) ids.add(id)

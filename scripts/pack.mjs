@@ -20,6 +20,7 @@ mkdirSync(dist, { recursive: true })
 if (readdirSync(dist).some(name => name.endsWith('.tgz') || name.endsWith('.tar.gz') || name === 'candidate-manifest.json')) {
   throw new Error('candidate_exists: preserve prior artifacts; build from a fresh isolated source copy')
 }
+execFileSync(process.execPath, [join(root, 'scripts', 'build-recall-wasm.mjs')], { cwd: root, stdio: 'inherit' })
 const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024,
   env: { ...process.env, COPYFILE_DISABLE: '1' } })
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex')

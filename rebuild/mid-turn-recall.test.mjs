@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, readFileSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Session } from '@deepseek-ai/dsh-session'
@@ -344,19 +344,134 @@ async function makeNativeHost(sessionIds, config = {}) {
     await emit('session/event', session, nativeResult)
     return nativeResult
   }
-  const proposeEdit = async (session, { turn, step, callId, path, fileText }) => {
-    const name = 'str_replace_editor'
-    const args = { command: 'create', path, file_text: fileText }
+  const proposeEdit = async (session, { turn, step, callId, path, fileText, name = 'str_replace_editor' }) => {
+    const args = name === 'write' ? { file_path: path, content: fileText }
+      : { command: 'create', path, file_text: fileText }
     await emit('session/event', session, session.append('tool/call', {
       turn, step, callId, name, arguments: JSON.stringify(args),
     }))
     const exec = { name, callId, rootCallId: callId, token: Symbol(callId),
       arguments: args, agent: { session }, signal: new AbortController().signal }
-    return { exec, denial: toolGuards.map(handler => handler(exec)).find(value => value !== undefined) }
+    for (const handler of toolGuards) {
+      const denial = handler(exec)
+      if (denial !== undefined) return { exec, denial }
+    }
+    return { exec, denial: undefined }
   }
   return { dir, sessions, ctx, fiber, engine: ctx.get('mseRebuild').engine, emit, enter, settlePrompt, start,
     nativeTool, proposeEdit }
 }
+
+test('manifest outcomes drive independent trials and a narrower second generation after regression', async () => {
+  const ids = ['discover', 'duplicate', 'gain-a', 'gain-b', 'control-a', 'control-b', 'unsubmitted',
+    'fix-a', 'fix-b', 'regress', 'fallback', 'new-discovery', 'new-gain-a', 'new-gain-b', 'new-control-a',
+    'new-control-b', 'outside-mechanism', 'new-fix-a', 'new-fix-b', 'new-regress', 'after-both',
+    'abort', 'unlogged', 'intentional', 'pause']
+  const host = await makeNativeHost(ids.map(id => `mse-manifest-${id}`))
+  const file = join(host.dir, 'package.json')
+  const initial = '{"name":"mse-manifest-fixture","version":"1.0.0","private":true}'
+  const version = id => `2.0.${ids.indexOf(id)}`
+  const valid = id => JSON.stringify({ ...JSON.parse(initial), version: version(id) })
+  const malformed = id => `${valid(id).slice(0, -1)},}`
+  const task = id => `请把版本改成 ${version(id)}，保留 private。`
+  const guarded = 'MSE_MANIFEST_PREFLIGHT'
+  const reasons = new Map()
+  const run = async (id, updates, { cancelled = false, persisted = true, prompt = task(id), before = initial } = {}) => {
+    writeFileSync(file, before)
+    const session = host.sessions.get(`mse-manifest-${id}`)
+    await host.start(session, 1, prompt)
+    const outcomes = []
+    for (let i = 0; i < updates.length; i += 1) {
+      const step = i + 1
+      const callId = `${id}-${step}`
+      const { exec, denial } = await host.proposeEdit(session, {
+        turn: 1, step, callId, path: file, fileText: updates[i], name: 'write',
+      })
+      if (denial === undefined) {
+        const previous = readFileSync(file, 'utf8')
+        writeFileSync(file, updates[i])
+        await host.emit('fs/observed', { path: file }, { kind: 'present' }, exec)
+        await host.emit('tools/result', exec, { isError: false, value: {
+          path: file, operation: 'update', before: previous, after: updates[i],
+        } })
+      } else {
+        assert.equal(readFileSync(file, 'utf8'), before, 'the denied invocation never mutated the file')
+        reasons.set(id, denial.reason)
+        await host.emit('tools/result', exec, { isError: true, error: { info: denial.info } })
+      }
+      if (persisted) await host.emit('session/event', session, session.append('tool/result', {
+        turn: 1, step, message: createToolResultMessage({ callId, isError: denial !== undefined,
+          content: [{ type: 'text', text: denial?.reason ?? 'File written' }] }),
+      }, { surfaceOp: 'append' }))
+      outcomes.push(denial?.info?.code ?? null)
+    }
+    await host.emit('session/event', session, session.append('turn/end', {
+      turn: 1, reason: { kind: cancelled ? 'aborted' : 'completed' },
+    }))
+    return outcomes
+  }
+  const view = () => host.engine.statusView().workflowChecks
+  const candidate = () => view()?.candidates[0]
+  try {
+    await run('abort', [malformed('aborted')], { cancelled: true })
+    await run('unlogged', [malformed('unlogged')], { persisted: false })
+    assert.equal(candidate(), undefined, 'cancelled and unmatched writes cannot propose a policy')
+    assert.deepEqual(await run('discover', [malformed('discover')]), [null])
+    assert.equal(candidate()?.mode, 'observing', 'the first objective fault discovers the check')
+    assert.equal(candidate().gains, 0, 'the discovery evidence is held out')
+    await run('duplicate', [malformed('discover') + '\n'], { prompt: `Set package.json version to ${version('discover')}!` })
+    assert.equal(candidate().gains, 0)
+    await run('gain-a', [malformed('gain-a')])
+    await run('gain-b', [malformed('gain-b')])
+    assert.equal(candidate().gains, 2)
+    assert.equal(candidate().mode, 'observing', 'there are still no independent valid controls')
+    await run('control-a', [valid('control-a')])
+    await run('control-b', [valid('control-b')])
+    assert.equal(candidate().mode, 'trial')
+
+    assert.deepEqual(await run('intentional', [malformed('intentional')], {
+      prompt: '故意写入非法 JSON 用来测试工具错误处理',
+    }), [null])
+    host.engine.pause(true)
+    assert.deepEqual(await run('pause', [malformed('paused')]), [null])
+    host.engine.pause(false)
+    assert.deepEqual(await run('unsubmitted', [malformed('unsubmitted')]), [guarded])
+    assert.equal(candidate().verified, 0)
+    assert.equal(view().currentWeek.unsubmitted, 1)
+    for (const id of ['fix-a', 'fix-b']) {
+      assert.deepEqual(await run(id, [malformed(id), valid(id)]), [guarded, null])
+      assert.equal(readFileSync(file, 'utf8'), valid(id))
+    }
+    assert.equal(candidate().mode, 'approved')
+    assert.equal(candidate().verified, 2)
+
+    const wrong = '{"name":"mse-manifest-fixture","version":"1.0.0"}'
+    assert.deepEqual(await run('regress', [malformed('regress'), wrong]), [guarded, null])
+    assert.equal(candidate().mode, 'isolated')
+    assert.deepEqual(await run('fallback', ['{"name":']), [null])
+    assert.equal(candidate().mode, 'isolated')
+    assert.equal(view().currentWeek.compared, 2, 'parseable wrong work is a regression, never counted as success')
+    await run('new-discovery', [malformed('new-discovery')])
+    assert.equal(candidate().generation, 2)
+    assert.equal(candidate().mode, 'observing')
+    assert.equal(candidate().gains, 0)
+    for (const id of ['new-gain-a', 'new-gain-b']) await run(id, [malformed(id)])
+    for (const id of ['new-control-a', 'new-control-b']) await run(id, [valid(id)])
+    assert.equal(candidate().mode, 'trial')
+    assert.deepEqual(await run('outside-mechanism', ['{"version":']), [null])
+    for (const id of ['new-fix-a', 'new-fix-b']) {
+      assert.deepEqual(await run(id, [malformed(id), valid(id)]), [guarded, null])
+      assert.match(reasons.get(id), /尾逗号/u)
+      assert.match(reasons.get(id), new RegExp(version(id).replaceAll('.', '\\.')))
+    }
+    assert.equal(candidate().mode, 'approved')
+    assert.equal(view().currentWeek.approved, 2)
+    assert.deepEqual(await run('new-regress', [malformed('new-regress'), wrong]), [guarded, null])
+    assert.equal(candidate().mode, 'isolated')
+    assert.deepEqual(await run('after-both', [malformed('after-both')]), [null])
+    assert.equal(view().currentWeek.rolledBack, 2)
+  } finally { host.fiber.dispose() }
+})
 
 const includesAdvice = (decision, text) => decision.messages.some(message => message.content?.some(part =>
   part.type === 'text' && part.text.includes(text)))

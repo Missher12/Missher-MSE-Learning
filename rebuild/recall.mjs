@@ -34,17 +34,19 @@ export const NORMALIZATION_RULE = Object.freeze({
 /** The offline-qualified analysis view, shared by the runtime and offline comparator. */
 export function normalizedView(text) {
   const view = analyze(text)
+  // A view with an asserted format is fixed by the existing applicability rule.
+  if (view.formats.length > 0) return view
   const normalized = normalizeText(text)
-  const hasErrorWord = [...ERROR_SEGMENTER.segment(normalized)]
-    .some(part => part.isWordLike && part.segment === NORMALIZATION_RULE.sourceWord)
-  // Format assertions remain hard boundaries: a format-specific task cannot gain recall through
-  // an unrelated error term.
-  if (!hasErrorWord || view.formats.length > 0) return view
-  return {
-    ...view,
-    semantic: [...new Set([...view.semantic, NORMALIZATION_RULE.conceptId])],
-    keys: [...new Set([...view.keys, `@${NORMALIZATION_RULE.conceptId}`])],
+  if (!normalized.includes(NORMALIZATION_RULE.sourceWord)) return view
+  for (const term of ERROR_SEGMENTER.segment(normalized)) {
+    if (!term.isWordLike || term.segment !== NORMALIZATION_RULE.sourceWord) continue
+    return {
+      ...view,
+      semantic: [...new Set([...view.semantic, NORMALIZATION_RULE.conceptId])],
+      keys: [...new Set([...view.keys, `@${NORMALIZATION_RULE.conceptId}`])],
+    }
   }
+  return view
 }
 
 /**

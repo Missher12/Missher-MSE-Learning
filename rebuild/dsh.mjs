@@ -34,13 +34,16 @@ import { readModel, mseMessageSource, isMseSource } from './llm.mjs'
 import { SENSITIVE_PATTERN, AUTHORITY_PATTERN } from '../src/failure-evidence.mjs'
 import { runChecker, runDevelopmentChecker } from './checker.mjs'
 import { adaptiveTaskFeatures, adaptiveTaskFeatureLabels } from './adaptive-recall.mjs'
+import { approvedWorkflowCheck, manifestPlan, manifestResult, manifestTask, MANIFEST_BYTES, MANIFEST_PREFLIGHT,
+  settleWorkflowCheck, workflowKey } from './workflow-checks.mjs'
+import { noCommit } from './memory.mjs'
 import { classifyMidTurnFailure, fileRecallStages, midTurnOperation, midTurnRecallPrompt,
   nativeFileChange, plannedRecallStage } from './mid-turn-recall.mjs'
 import { verifyPythonJsonLoader } from './python-verifier.mjs'
 import { verifyPythonReceiptContract } from './python-receipt-verifier.mjs'
 import { apply as applyRemotes } from './remote.mjs'
 import { localDayKey } from './time.mjs'
-import { isMemoryStorageError } from './storage.mjs'
+import { isMemoryStorageError, readBoundedMemoryFileBytes } from './storage.mjs'
 import { isAbsolutePath, relativeInside } from './paths.mjs'
 
 export const name = 'mse-learning'
@@ -1141,6 +1144,13 @@ export function apply(ctx, config = {}) {
       const turnNumber = Number(turn)
       const key = midTurnKey(sessionId, turn)
       const state = midTurnStates.get(key)
+      if (state?.manifestTask && guidePrompt !== '') {
+        const current = manifestTask(guidePrompt)
+        if (current?.id !== state.manifestTask.id || current.private !== state.manifestTask.private) {
+          state.manifestTask = null
+          state.manifestRun = null
+        }
+      }
       if (state === undefined || (state.pendingCategories.length === 0 && state.plannedStages.size === 0
         && state.deferredStages.length === 0)) return decision
       if (!ensureStoreReady()) return decision
@@ -1376,6 +1386,7 @@ export function apply(ctx, config = {}) {
       const offered = reservedOffers(prepared)
       midTurnStates.set(midTurnKey(sessionId, turn), {
         sessionId, turnId: String(turn), startSeq: midTurnStartSeq,
+        manifestTask: manifestTask(guidePrompt),
         taskFeatures, taskLabels: adaptiveTaskFeatureLabels(taskFeatures),
         budget: prepared.budget ?? null,
         maxBytes: prepared.budget?.unit === 'bytes' ? prepared.budget.limit
@@ -1584,6 +1595,79 @@ export function apply(ctx, config = {}) {
   const callEventOf = (exec, session) => callEventLocationOf(
     exec.rootCallId ?? exec.callId, session)?.event ?? null
 
+  const manifestHash = value => createHash('sha256').update(value).digest('hex')
+  const readManifest = (file, roots, cwd) => {
+    try {
+      const bytes = readBoundedMemoryFileBytes(file, MANIFEST_BYTES)
+      const text = bytes.toString('utf8')
+      return Buffer.from(text).equals(bytes) && !textMentionsOutside(text, roots, cwd) ? text : null
+    }
+    catch { return null }
+  }
+  const manifestScope = (file, cwd, owner) => {
+    const realCwd = routeCwdIdentity(cwd, owner)
+    try {
+      return realCwd !== null && relativeInside(realpathSync(file), realCwd) === 'package.json'
+        ? workflowKey(['scope', owner.path, realCwd]) : null
+    } catch { return null }
+  }
+  const preflightManifest = (exec, state, located, change, file, owner, roots, cwd) => {
+    if (exec.name !== 'write' || !state.manifestTask || !engine.settingsEnabled
+      || relativeInside(file, cwd) !== 'package.json' || change.text.length > MANIFEST_BYTES
+      || typeof exec.token !== 'symbol') return
+    const call = located.event.data
+    if (!Number.isSafeInteger(call.step) || typeof call.callId !== 'string') return
+    let args = call.arguments
+    if (typeof args === 'string') {
+      if (args.length > MANIFEST_BYTES * 3) return
+      try { args = JSON.parse(args) } catch { return }
+    }
+    if (args?.file_path !== change.path || args?.content !== change.text
+      || textMentionsOutside(change.text, roots, cwd)) return
+    const scope = manifestScope(file, cwd, owner)
+    if (scope === null) return
+    const snapshot = safeStoreAction('store_unavailable', () => engine.store.workflowCheck(scope), 'read')
+    if (snapshot === null || snapshot.paused) {
+      if (state.manifestRun) state.manifestRun.uncertain = true
+      return
+    }
+    const before = readManifest(file, roots, cwd)
+    if (before === null) {
+      if (state.manifestRun) state.manifestRun.uncertain = true
+      return
+    }
+    if (!state.manifestRun) {
+      const plan = manifestPlan(before, state.manifestTask)
+      if (plan === null) return
+      state.manifestRun = { scope, file, cwd, owner: owner.path, plan, startedAt: Date.now(),
+        id: workflowKey(['turn', scope, state.sessionId, state.turnId, state.startSeq]), attempts: new Map() }
+    }
+    const run = state.manifestRun
+    if (run.scope !== scope || run.uncertain || run.attempts.has(call.callId)) return
+    const proposal = manifestResult(change.text, run.plan)
+    if (proposal === null || run.attempts.size >= 8) {
+      run.uncertain = true
+      return
+    }
+    const attempt = { token: exec.token, proposal, before: manifestHash(before),
+      step: call.step, callSeq: located.seq, applied: null, confirmed: false }
+    run.attempts.set(call.callId, attempt)
+    if (proposal.outcome !== 'invalid' || attempt.before !== run.plan.hash
+      || (run.holdStep !== undefined && run.holdStep !== call.step)) return
+    const policy = approvedWorkflowCheck(snapshot.policy, id => owner.sessionIds.has(id),
+      { id: run.id, session: state.sessionId, task: state.manifestTask.id, input: proposal.hash })
+    if (policy === null || (policy.mechanism === 'trailing-comma' && !proposal.repairable)) return
+    if (policy.enabledAt === null && [...midTurnStates.values()].some(other => other !== state
+      && other.manifestRun?.scope === scope && other.manifestRun.holdStep !== undefined)) return
+    run.holdStep = call.step
+    attempt.applied = policy.id
+    const instruction = policy.mechanism === 'trailing-comma'
+      ? '已核对去掉单个尾逗号即可保留目标版本和原字段。只去掉闭合括号前多余的逗号后重试。'
+      : '拟写入的 package.json 无法解析，请修正 JSON 后重试。'
+    return { reason: `MSE 暂缓了这次项目清单写入。${instruction} 目标版本为 ${state.manifestTask.target}，保留其余字段。`,
+      info: { code: MANIFEST_PREFLIGHT } }
+  }
+
   if (typeof ctx.tools?.guard === 'function') disposers.push(ctx.tools.guard(exec => {
     if (disposed || exec?.signal?.aborted || exec?.parent !== undefined) return
     const change = nativeFileChange(exec)
@@ -1594,19 +1678,23 @@ export function apply(ctx, config = {}) {
     const session = exec.agent?.session
     const state = activeStageState(session)
     if (state === null) return
-    const call = callEventOf(exec, session)?.data
+    const located = callEventLocationOf(exec.rootCallId ?? exec.callId, session)
+    const call = located?.event?.data
     if (call?.name !== exec.name || String(call?.turn) !== state.turnId) return
     const cwd = cwdOf(session)
     if (!isAbsolutePath(cwd)) return
     const target = isAbsolutePath(change.path) ? change.path : resolve(cwd, change.path)
     const rel = relativeInside(target, cwd)
     if (rel === null || rel === '') return
-    const owned = workspaceRoots()?.some(root => {
+    const roots = workspaceRoots()
+    const owner = roots?.find(root => {
       if (!root.sessionIds.has(state.sessionId)) return false
       const realCwd = routeCwdIdentity(cwd, root)
       return realCwd !== null && realInside(target, [{ path: realCwd }])
     })
-    if (owned !== true) return
+    if (owner === undefined) return
+    const preflight = preflightManifest(exec, state, located, change, target, owner, roots, cwd)
+    if (preflight !== undefined) return preflight
 
     const defer = () => {
       deferredStageCalls.add(exec)
@@ -1812,9 +1900,38 @@ export function apply(ctx, config = {}) {
     },
   }))
 
+  const observeManifestResult = (exec, result) => {
+    if (exec?.name !== 'write') return false
+    const state = activeStageState(exec.agent?.session)
+    const run = state?.manifestRun
+    const attempt = run?.attempts.get(exec.rootCallId ?? exec.callId)
+    if (attempt === undefined || attempt.token !== exec.token || exec.signal?.aborted) return false
+    if (attempt.applied !== null) {
+      attempt.confirmed = result?.isError === true && result.error?.info?.code === MANIFEST_PREFLIGHT
+      return attempt.confirmed
+    }
+    const value = result?.value
+    if (result?.isError !== false || value?.operation !== 'update' || value.cancelled === true
+      || value.aborted === true || !jsonWrites.has(exec.token)
+      || relativeInside(value.path, run.file) !== '' || typeof value.before !== 'string'
+      || typeof value.after !== 'string' || value.before.length > MANIFEST_BYTES
+      || value.after.length > MANIFEST_BYTES) return false
+    const roots = workspaceRoots()
+    const owner = roots?.find(row => row.path === run.owner && row.sessionIds.has(state.sessionId))
+    if (owner === undefined || manifestScope(run.file, run.cwd, owner) !== run.scope
+      || textMentionsOutside(value.before, roots, run.cwd)
+      || textMentionsOutside(value.after, roots, run.cwd)) return false
+    const after = readManifest(run.file, roots, run.cwd)
+    attempt.confirmed = after !== null && manifestHash(value.before) === attempt.before
+      && manifestHash(value.after) === attempt.proposal.hash && manifestHash(after) === attempt.proposal.hash
+      && attempt.before !== attempt.proposal.hash
+    return false
+  }
+
   disposers.push(ctx.on('tools/result', (exec, result) => {
     if (deferredStageCalls.delete(exec) && result?.isError === true
       && result.error?.info?.code === STAGE_RECALL_DEFERRED) return
+    if (observeManifestResult(exec, result)) return
     const earlySession = exec?.agent?.session
     const earlyId = sessionIdOf(earlySession)
     if (earlyId !== undefined) {
@@ -2116,6 +2233,65 @@ export function apply(ctx, config = {}) {
     return message?.role === 'tool' && message?.source?.kind === 'tool'
       && message.source.callId === message?.toolCallId ? message.toolCallId : null
   }
+  const settleManifestTurn = (session, end, state) => {
+    const run = state?.manifestRun
+    if (!engine.settingsEnabled || !state?.manifestTask || !run?.attempts.size
+      || !Number.isSafeInteger(end.seq) || end.data?.reason?.kind !== 'completed') return
+    const loggedEnd = session.eventAt(end.seq)
+    if (loggedEnd?.type !== 'turn/end' || loggedEnd.data?.turn !== end.data.turn
+      || loggedEnd.data?.reason?.kind !== 'completed') return
+    const paired = []
+    const seen = new Set()
+    for (let seq = end.seq - 1; seq > state.startSeq && end.seq - seq <= 400; seq -= 1) {
+      const row = session.eventAt(seq)
+      if (row?.type !== 'tool/result' || row.data?.turn !== end.data.turn) continue
+      const callId = persistedToolCallId(row.data.message)
+      const attempt = run.attempts.get(callId)
+      if (attempt?.confirmed !== true || seen.has(callId) || seq <= attempt.callSeq
+        || row.data.step !== attempt.step || !persistedToolResult(row.data.message, callId, attempt.applied !== null)
+        || row.sourceEventSeqs !== undefined && (!Array.isArray(row.sourceEventSeqs) || row.sourceEventSeqs.length !== 1
+          || row.sourceEventSeqs[0] !== attempt.callSeq)) continue
+      seen.add(callId)
+      paired.push({ ...attempt, seq })
+    }
+    paired.sort((a, b) => a.callSeq - b.callSeq)
+    const guard = paired.find(row => row.applied !== null)
+    if (guard === undefined && run.holdStep !== undefined) return
+    const writes = paired.filter(row => row.applied === null)
+    const last = writes.at(-1)
+    if (guard === undefined && last === undefined) return
+    const roots = workspaceRoots()
+    const owner = roots?.find(row => row.path === run.owner && row.sessionIds.has(state.sessionId))
+    if (owner === undefined || manifestScope(run.file, run.cwd, owner) !== run.scope) return
+    // A write sequence must join on the prior bytes, event order, and actual final bytes.
+    // An unbound external or parallel edit can never receive trial credit.
+    let previousHash = run.plan.hash
+    let previousSeq = guard?.seq ?? state.startSeq
+    let reliable = !run.uncertain
+    for (const write of writes) {
+      if (write.before !== previousHash || write.callSeq <= previousSeq) reliable = false
+      previousHash = write.proposal.hash
+      previousSeq = write.seq
+    }
+    const endText = readManifest(run.file, roots, run.cwd)
+    if (endText === null) return
+    if (manifestHash(endText) !== previousHash) reliable = false
+    const proposal = (guard ?? last).proposal
+    const time = Math.max(run.startedAt, Date.now())
+    const evidence = { id: run.id, session: state.sessionId, task: state.manifestTask.id,
+      input: proposal.hash, at: time, startedAt: run.startedAt,
+      outcome: reliable ? last?.proposal.outcome ?? 'unsubmitted' : 'unknown',
+      repairable: proposal.repairable && (guard !== undefined || reliable), applied: guard?.applied ?? null,
+      writes: writes.length, elapsedMs: time - run.startedAt }
+    safeStoreAction('store_unavailable', () => engine.store.transactionRecall('', doc => {
+      if (doc.controls.userPaused) return noCommit(false)
+      const previous = doc.workflowChecks ?? []
+      const next = settleWorkflowCheck(previous, run.scope, evidence, id => owner.sessionIds.has(id))
+      if (next === previous) return noCommit(false)
+      doc.workflowChecks = next
+      return true
+    }))
+  }
   const persistedToolText = message => {
     const parts = nativeToolResultParts(message)
     const blocks = parts.length === 1 && Array.isArray(parts[0].content) ? parts[0].content
@@ -2269,6 +2445,8 @@ export function apply(ctx, config = {}) {
 
   disposers.push(ctx.on('session/event', (session, event) => {
     const sessionId = sessionIdOf(session)
+    const workflowState = event?.type === 'turn/end'
+      ? midTurnStates.get(midTurnKey(sessionId, event.data?.turn)) : undefined
     if (event?.type === 'turn/start' || event?.type === 'turn/end' || event?.type === 'turn/cancel') {
       engine.idleSince = Date.now()
     }
@@ -2336,6 +2514,7 @@ export function apply(ctx, config = {}) {
       return
     }
     const reason = event?.data?.reason?.kind
+    settleManifestTurn(session, event, workflowState)
     const key = `${sessionId}\u0000${String(turn)}`
     const failed = turnHasFailure.get(key) === true
     turnHasFailure.delete(key)

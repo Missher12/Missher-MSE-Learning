@@ -22,23 +22,27 @@ test('rotating full recall ledgers keeps entries outside the indexed recall view
   engine.recordCorrection({ text: '出门携带雨伞以防暴雨打湿衣物', sessionId, turnId: '2' })
   const prepare = turnId => engine.prepare({ sessionId, turnId, projectKey: '/repo', prompt })
   assert.equal(prepare('3').offered.length, 1)
-  engine.store.transaction(doc => {
-    const sample = doc.receipts[0]
-    doc.receipts = Array.from({ length: 256 }, (_, i) => {
-      const turnKey = hash('receipt-' + i)
-      return { ...sample, id: turnKey, turnKey }
-    })
-    doc.turnUsage = doc.receipts.slice(-128).map(({ turnKey, at }) => ({ turnKey, at }))
-  })
+  for (const receiptCount of [254, 255, 256]) {
+    for (const usageCount of [127, 128]) {
+      engine.store.transaction(doc => {
+        const sample = doc.receipts[0]
+        doc.receipts = Array.from({ length: receiptCount }, (_, i) => {
+          const turnKey = hash('receipt-' + i)
+          return { ...sample, id: turnKey, turnKey }
+        })
+        doc.turnUsage = doc.receipts.slice(-usageCount).map(({ turnKey, at }) => ({ turnKey, at }))
+      })
 
-  const before = engine.store.read()
-  assert.equal(before.entries.length, 2)
-  assert.equal(engine.store.readRecallView(prompt).entries.length, 1)
-  assert.equal(prepare('4').offered.length, 1)
-  const after = new MemoryStore({ stateRoot: root }).read()
-  assert.deepEqual(after.entries.map(row => row.id), before.entries.map(row => row.id))
-  assert.deepEqual(after.receipts.slice(0, -1), before.receipts.slice(1))
-  assert.deepEqual(after.turnUsage.slice(0, -1), before.turnUsage.slice(1))
+      const before = engine.store.read()
+      assert.equal(before.entries.length, 2)
+      assert.equal(engine.store.readRecallView(prompt).entries.length, 1)
+      assert.equal(prepare(`next-${receiptCount}-${usageCount}`).offered.length, 1)
+      const after = new MemoryStore({ stateRoot: root }).read()
+      assert.deepEqual(after.entries.map(row => row.id), before.entries.map(row => row.id))
+      assert.deepEqual(after.receipts.slice(0, -1), before.receipts.slice(receiptCount === 256 ? 1 : 0))
+      assert.deepEqual(after.turnUsage.slice(0, -1), before.turnUsage.slice(usageCount === 128 ? 1 : 0))
+    }
+  }
 })
 
 test('an indexed recall transaction cannot delete an experience', t => {
@@ -54,6 +58,34 @@ test('an indexed recall transaction cannot delete an experience', t => {
     error => error.code === 'invalid_memory')
   assert.deepEqual(readFileSync(engine.store.path), before)
   assert.equal(new MemoryStore({ stateRoot: root }).read().entries.length, 2)
+})
+
+test('format 6 persists scalar changes, field order, and nested historical fields', t => {
+  const root = mkdtempSync(join(tmpdir(), 'mse-v6-entry-comparison-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const engine = new RebuildEngine({ stateRoot: root })
+  engine.recordCorrection({ text: '保留输入字段的原始顺序', sessionId: 'entry-comparison', turnId: '1' })
+  const entryRefs = () => JSON.parse(readFileSync(engine.store.path)).entryRoots
+  const initial = entryRefs()
+  engine.store.transaction(doc => { doc.controls.userPaused = true })
+  assert.deepEqual(entryRefs(), initial)
+
+  engine.store.transaction(doc => { doc.entries[0].instruction = '保留输入字段和值的原始顺序' })
+  assert.notDeepEqual(entryRefs(), initial)
+  const changed = entryRefs()
+  engine.store.transaction(doc => {
+    const row = doc.entries[0]
+    const applicability = row.applicability
+    delete row.applicability
+    row.applicability = applicability
+  })
+  assert.notDeepEqual(entryRefs(), changed)
+  assert.equal(Object.keys(engine.store.read().entries[0]).at(-1), 'applicability')
+
+  const sourceDigest = hash('older-archive')
+  engine.store.transaction(doc => { doc.entries[0].importedFrom = { sourceDigest, batch: 'old-batch' } })
+  engine.store.transaction(doc => { doc.entries[0].importedFrom.batch = 'restored-batch' })
+  assert.deepEqual(engine.store.read().entries[0].importedFrom, { sourceDigest, batch: 'restored-batch' })
 })
 
 function newProblem(template, index) {

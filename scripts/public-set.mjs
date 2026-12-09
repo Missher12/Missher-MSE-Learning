@@ -21,7 +21,7 @@ export const PUBLIC_FILES = Object.freeze([
 ])
 /** Never public, even inside a public directory: build output, caches, binaries, OS metadata. */
 export const PRIVATE_NAMES = Object.freeze(new Set([
-  'node_modules', 'dist', '__pycache__', '.git', '.probes', '.venv', 'venv', '.mypy_cache',
+  'node_modules', 'dist', 'target', '__pycache__', '.git', '.probes', '.venv', 'venv', '.mypy_cache',
   '.pytest_cache', '.eslintcache',
 ]))
 const PRIVATE_SUFFIXES = Object.freeze(['.pyc', '.pyo', '.log', '.tmp'])

@@ -128,6 +128,11 @@ const cjkForms = ALIAS_GROUPS.flatMap(group => group.forms
   .filter(form => /[\u3400-\u9fff]/u.test(form) && [...form].length >= 2)
   .map(form => [form, group]))
 
+// One code point: a lone BMP unit or a single well-formed surrogate pair.
+const isSingleCodePoint = text => text.length === 1
+  || (text.length === 2 && text.charCodeAt(0) >= 0xd800 && text.charCodeAt(0) <= 0xdbff
+    && text.charCodeAt(1) >= 0xdc00 && text.charCodeAt(1) <= 0xdfff)
+
 const cache = new Map()
 let cacheBytes = 0
 const MAX_WORDS = 24
@@ -136,12 +141,13 @@ const MAX_BIGRAMS = 32
 const TOKEN_LIMIT = 48
 const CACHE_BYTES_LIMIT = 16 * 1024 * 1024
 const CACHE_ITEM_LIMIT = 16_384
-const utf8 = new TextEncoder()
 
+// The cache is a memo of a PURE function: which texts it keeps can never change a view. Both
+// numbers are the same UTF-8 length as before, measured without building a Uint8Array per string.
 function viewCacheWeight(text, view) {
-  let bytes = utf8.encode(text).byteLength + utf8.encode(view.raw).byteLength + 192
+  let bytes = Buffer.byteLength(text, 'utf8') + Buffer.byteLength(view.raw, 'utf8') + 192
   const addStrings = values => {
-    for (const value of values) bytes += utf8.encode(value).byteLength + 16
+    for (const value of values) bytes += Buffer.byteLength(value, 'utf8') + 16
   }
   addStrings(view.semantic)
   addStrings(view.bigrams)
@@ -275,7 +281,8 @@ export function analyze(text) {
   for (const part of segmenter.segment(normalized)) {
     if (!part.isWordLike) continue
     const word = part.segment
-    if ([...word].length < 2 || STOP_WORDS.has(word) || /^\d+(?:[.,:_-]\d+)*$/u.test(word)) continue
+    // `[...word].length < 2` counts code points; this is the same test without the array.
+    if (isSingleCodePoint(word) || STOP_WORDS.has(word) || /^\d+(?:[.,:_-]\d+)*$/u.test(word)) continue
     if (!words.includes(word)) words.push(word)
     if (words.length >= MAX_WORDS) break
   }
@@ -285,8 +292,15 @@ export function analyze(text) {
     if (group && !aliases.includes(group.id)) aliases.push(group.id)
   }
   // Multi-word CJK forms (人民币, 时间戳) never segment into one word; scan the text.
+  // A multi-word form can only occur when its FIRST code unit occurs. Building that set once is
+  // cheaper than scanning the text for all of the curated forms, and the loop keeps the original
+  // order so the alias list is identical.
+  const firstUnits = new Set()
+  for (let index = 0; index < normalized.length; index += 1) firstUnits.add(normalized[index])
   for (const [form, group] of cjkForms) {
-    if (!aliases.includes(group.id) && normalized.includes(form)) aliases.push(group.id)
+    if (!aliases.includes(group.id) && firstUnits.has(form[0]) && normalized.includes(form)) {
+      aliases.push(group.id)
+    }
     if (aliases.length >= MAX_ALIASES) break
   }
   const semantic = []

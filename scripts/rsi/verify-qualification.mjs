@@ -39,6 +39,32 @@ const METHOD_HISTORY_GROWTH_COMPATIBILITY=Object.freeze({
     'src/recall.mjs':'c671809fc7cb1ac5f9fcb03bf105732d4db478bd0fa20cb36cbb483541d50a77'
   }
 })
+// The MSE-DO-20261209-1 candidate changes only how the SAME analysis view is obtained and how the
+// SAME normalization predicate is reached. Qualification identity stays frozen with the full old
+// tuple required to the byte; both changes were reviewed against these exact sources:
+//   src/recall.mjs      UTF-8 weights measured with Buffer.byteLength with the same cache eviction order
+//                       (identical byte counts) + one-code-point test without array spread + alias
+//                       scan prefiltered by the form's first code unit (same order, same break).
+//                       Evidence: audit/equivalence-green.json (5,095 full-field view comparisons,
+//                       0 mismatches), audit/normalization-preview.json (6,060 views identical).
+//   rebuild/recall.mjs  normalizedView returns the identical view; it reaches the SAME segmenter
+//                       predicate through a substring pre-check and the SAME format hard boundary
+//                       through an earlier return. Evidence: the byte-identical offline replays
+//                       below plus audit/qualification-*-replay.json.
+const ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY=Object.freeze({
+  id:'analyzer-memo-and-normalization-prefilter-v1',
+  candidateId:'whole-word-error-to-existing-log-v1',
+  from:{
+    'rebuild/evolution.mjs':'04fc76ffc70fd0ceab830ba475d301c8b499009d9afcd97fe9c6e12361e0db65',
+    'rebuild/recall.mjs':'ee8db9fc7f122814eadc3ba97f8b8fa9c8b1400cf9b5f3da052b5d352b5add31',
+    'src/recall.mjs':'e3a3bf35f298033bc5e4bcf2d48fa7cde9fa78d0613ad3bd8d556093af634911'
+  },
+  to:{
+    'rebuild/evolution.mjs':'b33ba302ed336d81cd7e3bf2f120648eff0ed8e905c1f5500f3644f15d5fca86',
+    'rebuild/recall.mjs':'e77621143c76b0a8282f4010c7987fc5a1f6a07969fc8ddb5a2ba5edf2e81760',
+    'src/recall.mjs':'4fcccb9713aa74b143c3874fb9e2baf40ae1f91ed73e5f4105cb701ececedf19'
+  }
+})
 const REPLAY_FILES=['scripts/rsi/auto-offline.mjs','scripts/rsi/compare-normalization.mjs',
   'scripts/rsi/replay.mjs','tests/fixtures/recall-cases.json','tests/fixtures/rsi/recall-comparison.json',
   'tests/fixtures/rsi/normalization-controls.json','tests/fixtures/rsi/auto-independent-controls.json']
@@ -87,7 +113,10 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   const methodHistoryGrowth=qualification.candidateId===METHOD_HISTORY_GROWTH_COMPATIBILITY.candidateId
     && isDeepStrictEqual(qualification.sourceDigests,METHOD_HISTORY_GROWTH_COMPATIBILITY.from)
     && isDeepStrictEqual(sourceDigests,METHOD_HISTORY_GROWTH_COMPATIBILITY.to)
-  if(!unchanged&&!cacheOnly&&!methodHistoryGrowth)return {ok:false,reason:'source_digest'}
+  const analyzerMemo=qualification.candidateId===ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.candidateId
+    && isDeepStrictEqual(qualification.sourceDigests,ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.from)
+    && isDeepStrictEqual(sourceDigests,ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.to)
+  if(!unchanged&&!cacheOnly&&!methodHistoryGrowth&&!analyzerMemo)return {ok:false,reason:'source_digest'}
   // The evaluator executes the current tree, but using the frozen source tuple preserves the old
   // qualification identity. Its exact replay evidence must still match below on every run.
   const actual=evaluate(root,qualification.sourceDigests)
@@ -96,7 +125,8 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   if(qualification.id!==actual.qualification.id)return {ok:false,reason:'qualification_id'}
   return {ok:true,candidateId:qualification.candidateId,id:qualification.id,sourceDigests,
     ...(cacheOnly?{compatibility:CACHE_ONLY_SOURCE_COMPATIBILITY.id}:{}),
-    ...(methodHistoryGrowth?{compatibility:METHOD_HISTORY_GROWTH_COMPATIBILITY.id}:{})}
+    ...(methodHistoryGrowth?{compatibility:METHOD_HISTORY_GROWTH_COMPATIBILITY.id}:{}),
+    ...(analyzerMemo?{compatibility:ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.id}:{})}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

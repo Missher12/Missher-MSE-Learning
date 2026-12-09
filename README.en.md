@@ -2,6 +2,10 @@
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 
+**1.6.8** restores matches missed by some alias searches and isolates returned snapshots from the storage cache. Rust/WASM can read large recall pages. Pause checks and daily review copy fewer fields. The release keeps the format 6 learning library, existing settings and both generations of project manifest checks. [Release downloads](https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v1.6.8) · [Validation](VALIDATION.md)
+
+**1.6.1** learns a project-specific check from explicit `package.json` version updates. Independent failure and control evidence opens a trial. Two verified deliveries enable the check. Verification checks the requested version and the other original fields. A confirmed regression retires the check. Fresh evidence can qualify a narrower trailing-comma check. Learning Status shows completed, failed, unsubmitted and rolled-back work.
+
 **1.5.3** stops writes when an existing library loses its manifest. Backups verify and include every object needed by the current snapshot and can restore it to a new empty directory.
 
 **1.5.2** fixes a storage issue that could drop unrelated entries when recall receipts rotated. It keeps the current learning format, settings, and idle tidying.

@@ -46,6 +46,7 @@ import { mechanismKey, resolveMethodVersion, versionWindow, ensureMethodStats, a
   sourceSnapshot }
   from './evolution.mjs'
 import { projectTidySelection, compareTidyReceipt } from './idle-tidy.mjs'
+import { workflowChecksView } from './workflow-checks.mjs'
 import { compareRecallWithUserRulePriority } from './recall-user-rule-priority.mjs'
 import { compareRecallWithUserRulePriorityByTokens, RECALL_TOKEN_UNIT, resolveRecallBudget, sameRecallBudget,
   selectMidTurnRecallByTokens } from './recall-budget.mjs'
@@ -1885,7 +1886,7 @@ export class RebuildEngine {
   }
 
   /** The durable user pause lives IN the document: it survives wakes and restarts. */
-  get paused() { return this.store.readLight().controls.userPaused === true }
+  get paused() { return this.store.readPaused() }
   setSettingsEnabled(enabled) {
     if (this.settingsEnabled !== (enabled === true)) this.idleSince = this.now()
     this.settingsEnabled = enabled === true
@@ -2343,6 +2344,7 @@ export class RebuildEngine {
       // Read-only, bounded policy decisions only. Scope, session, turn, qualification and failure
       // proof identities stay private in the store and never enter the status surface.
       recallStrategy: recallStrategyStatusView(doc, this.#adaptiveSourceGuard()),
+      workflowChecks: workflowChecksView(doc.workflowChecks, now, this.#adaptiveSourceGuard()),
       tasks: requestSummariesForDoc(doc).slice(-20).reverse().map(row => ({
         ticket: row.ticket, kind: row.kind, at: row.at, settled: row.settled,
         terminal: row.terminal ?? null, dispatchedAt: row.dispatchedAt ?? null,
@@ -4864,7 +4866,7 @@ export class RebuildEngine {
   /** Which days still have unprocessed facts (multi-day downtime, or late facts after a
    *  summary). Called on every idle wake, not only at start. */
   syncDigest(now = this.now()) {
-    const doc = this.store.readLight()
+    const doc = this.store.readDigestInputs()
     const pending = new Set()
     const rows = new Map(doc.digest.days.map(row => [row.day, row]))
     const consider = (ts, key, forceDay) => {
@@ -4894,7 +4896,6 @@ export class RebuildEngine {
       }
     }
     for (const entry of doc.entries) {
-      if (entry.importedFrom !== null) continue
       if (entry.type === 'rule') consider(entry.createdAt, `correction:${entry.id}`)
       // DAILY21: an old lesson revised TODAY is today's activity.
       if (entry.type === 'lesson' && entry.parentVersion !== null) {

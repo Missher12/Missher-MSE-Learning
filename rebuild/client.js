@@ -1665,7 +1665,41 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       : Object.values(usage.byKind).reduce((total, bucket) => total + bucket[pick], 0)
     const injectedTotal = entries.reduce((total, entry) => total + (entry.injected ?? 0), 0)
     const recurrenceTotal = entries.reduce((total, entry) => total + (entry.recurrences ?? 0), 0)
+    const workflow = view?.workflowChecks
+    const workflowLabel = (zh, en) => locale === 'en' ? en : zh
+    const workflowWeek = week => [
+      workflowLabel('交付', 'Completed') + ` ${week.passed}/${week.opportunities}`,
+      workflowLabel('失败', 'Failed') + ' ' + week.failed,
+      workflowLabel('未提交', 'Unsubmitted') + ' ' + week.unsubmitted,
+      ...(week.unknown ? [workflowLabel('待核实', 'Unverified') + ' ' + week.unknown] : []),
+      workflowLabel('启用', 'Enabled') + ' ' + week.approved,
+      workflowLabel('退回', 'Rolled back') + ' ' + week.rolledBack,
+    ].join(' · ')
+    const preflightSummary = !workflow
+      || (!workflow.candidates.length && workflow.currentWeek.opportunities + workflow.previousWeek.opportunities === 0) ? null
+      : disclosure('workflow-checks', workflowLabel('自动防错', 'Adaptive preflight'), [
+        definition('workflow-weeks', [
+          [workflowLabel('本周', 'This week'), workflowWeek(workflow.currentWeek)],
+          [workflowLabel('上周', 'Last week'), workflowWeek(workflow.previousWeek)],
+        ], { left: true }),
+        ...workflow.candidates.map(candidate => disclosure(`workflow-${candidate.id}`,
+          candidate.mode === 'legacy' ? `package.json · ${candidate.id}`
+            : `package.json · v${candidate.generation} · ${candidate.id.slice(0, 6)}`,
+          definition('workflow-replay', candidate.mode === 'legacy'
+            ? [[workflowLabel('证据', 'Evidence'), workflowLabel('旧语法验证', 'Legacy syntax evidence')]] : [
+            [workflowLabel('独立失败', 'Independent failures'), `${candidate.gains}/2`],
+            [workflowLabel('交付对照', 'Completed controls'), `${candidate.controls}/2`],
+            [workflowLabel('试用交付', 'Verified trial results'), `${candidate.verified}/2`],
+            ...(candidate.rolledBackAt ? [[workflowLabel('退回', 'Rolled back'), candidate.reason === 'trial_incomplete'
+              ? workflowLabel('试用证据不足', 'Insufficient trial evidence') : workflowLabel('实际结果失败', 'Task result failed')]] : []),
+          ], { left: true }), { id: `workflow-${candidate.id}`, meta: candidate.mode === 'isolated'
+            ? dict.adaptiveIsolated : candidate.mode === 'legacy' ? workflowLabel('历史', 'History')
+              : !candidate.sourceAdmitted ? workflowLabel('来源待核对', 'Source unavailable')
+                : candidate.mode === 'approved' ? dict.adaptiveApproved : candidate.mode === 'trial'
+                  ? workflowLabel('试用中', 'Trial') : dict.adaptiveObserving })),
+      ], { id: 'workflow-checks' })
     const usagePanel = tab === 'usage' && view !== null ? h(React.Fragment, { key: 'usage' }, [
+      preflightSummary,
       h('h2', { key: 'sec', className: 'mse-section-title' }, dict.correctionsSection),
       corrections === null ? null : h('div', { key: 'm', className: 'mse-metrics' }, [
           metric(dict.saved, String(corrections.saved)),

@@ -6,7 +6,7 @@ import { LearningError, MAX_STORE_BYTES, check } from '../src/store.mjs'
 import { commitMemoryFile, readBoundedMemoryFileBytes, writeExclusiveMemorySnapshot,
   syncMemoryDirectory } from './storage.mjs'
 import { buildRecallIndex, parseRecallShard, queryRecallFeatures, recallFeatureShard,
-  recallCandidates, serializeRecallShard, updateRecallIndex, entryRecallFeatures } from './recall-index.mjs'
+  recallCandidatesFromFeatures, serializeRecallShard, updateRecallIndex, entryRecallFeatures } from './recall-index.mjs'
 
 export const V5_STORAGE_SCHEMA = 'mse-capacity-store-v1'
 export const V5_OBJECT_PREFIX = '.memory-v1-object-'
@@ -85,7 +85,9 @@ function readObjectBytes(root, hash) {
   return bytes
 }
 
-function readObjectValue(root, hash) {
+const parseStoredObject = bytes => JSON.parse(bytes.toString('utf8'))
+
+function readObjectValue(root, hash, decode = parseStoredObject) {
   const path = objectPath(root, hash)
   const key = objectCacheKey(root, hash)
   try {
@@ -93,7 +95,7 @@ function readObjectValue(root, hash) {
     check(stat.isFile() && !stat.isSymbolicLink() && stat.size <= BigInt(MAX_STORE_BYTES), 'invalid_memory')
     const identity = objectIdentity(stat)
     const cached = objectCache.get(key)
-    if (cached?.identity === identity) {
+    if (cached?.identity === identity && cached.decode === decode) {
       objectCache.delete(key)
       objectCache.set(key, cached)
       return cached.value
@@ -103,14 +105,14 @@ function readObjectValue(root, hash) {
       cachedObjectBytes -= cached.weight
     }
     const bytes = readObjectBytes(root, hash)
-    const value = JSON.parse(bytes.toString('utf8'))
+    const value = decode(bytes)
     const after = lstatSync(path, { bigint: true })
     check(after.isFile() && !after.isSymbolicLink()
       && objectIdentity(after) === identity,
     'invalid_memory')
     const weight = bytes.length
     if (weight <= OBJECT_CACHE_BYTES) {
-      objectCache.set(key, { identity, value, weight })
+      objectCache.set(key, { identity, value, weight, decode })
       cachedObjectBytes += weight
       while (objectCache.size > OBJECT_CACHE_LIMIT || cachedObjectBytes > OBJECT_CACHE_BYTES) {
         const oldestKey = objectCache.keys().next().value
@@ -887,19 +889,17 @@ export function v5RequestObjectReferences(root, manifest) {
 
 export function readV5RecallCandidates(root, manifest, prompt, { validateEntry, extraIds = [] } = {}) {
   check(isV5Manifest(manifest) && typeof prompt === 'string', 'invalid_memory')
-  const features = queryRecallFeatures(prompt)
   const ids = new Set(extraIds.filter(id => manifest.entryOrder.includes(id)))
   const loadedShards = new Map()
-  const queryIndex = Array.from({ length: V5_BUCKETS }, () => null)
-  for (const feature of features) {
+  const matches = recallCandidatesFromFeatures(queryRecallFeatures(prompt), feature => {
     const index = recallFeatureShard(feature)
     if (!loadedShards.has(index)) {
       const ref = manifest.recallShards[index]
       loadedShards.set(index, ref === null ? new Map() : parseRecallShard(readObject(root, ref)))
     }
-    queryIndex[index] = loadedShards.get(index)
-  }
-  for (const id of recallCandidates(queryIndex, prompt)) ids.add(id)
+    return loadedShards.get(index).get(feature) ?? []
+  })
+  for (const id of matches) ids.add(id)
   const wantedBuckets = new Set([...ids].map(id => bucketFromHash(indexHash(id))))
   const rows = []
   for (const bucketIndex of wantedBuckets) {

@@ -1,7 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { rankForRecall, selectRecall } from './recall.mjs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { RebuildEngine } from './engine.mjs'
+import { MemoryStore } from './memory.mjs'
+import { writeV5Document } from './storage-v5.mjs'
+import { rankForRecall, rankForRecallNormalized, selectRecall, selectRecallNormalized } from './recall.mjs'
 import { buildRecallIndex, recallCandidates, updateRecallIndex, serializeRecallShard,
   parseRecallShard, entryRecallFeatures, recallFeatureShard } from './recall-index.mjs'
 
@@ -73,4 +79,58 @@ test('bounded shard encoding accepts a legal 184-character topic token', () => {
   const reopened = shards.map(shard => parseRecallShard(serializeRecallShard(shard)))
   const feature = [...entryRecallFeatures(row)].find(value => value.startsWith('s:'))
   assert.ok(reopened[recallFeatureShard(feature)].get(feature).has(row.id))
+})
+
+test('an alias that can also be a literal term preserves indexed and full ranking on old stores', t => {
+  const root = mkdtempSync(join(tmpdir(), 'mse-index-alias-'))
+  const legacyRoot = mkdtempSync(join(tmpdir(), 'mse-index-legacy-'))
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(legacyRoot, { recursive: true, force: true })
+  })
+  const engine = new RebuildEngine({ stateRoot: root })
+  const cases = [['thread', 'concurrency'], ['timezone', 'zonetime'], ['statistics', 'stats']]
+  assert.equal(engine.recordCorrection({ text: '归档 JSON 配置时保留原始字段顺序',
+    sessionId: 'alias-coverage', turnId: '1' }).ok, true)
+  engine.store.transaction(doc => {
+    const seed = doc.entries[0]
+    doc.entries = cases.flatMap(([alias, term]) => [
+      [`${alias} ${term}`, '', 'global'],
+      [term + '。'.repeat(4), '', 'global'],
+      [`${alias} ${term} exclude`, term, 'global'],
+      [`${alias} ${term} scope`, '', 'scoped'],
+    ]).map(([instruction, exclusions, visibility], index) => ({
+      ...seed, id: 'mem_' + hash(`alias-coverage-${index}`).slice(0, 24),
+      instruction, applicability: '', exclusions, visibility,
+    }))
+  })
+  const snapshot = engine.store.read()
+  const validate = () => {}
+  writeV5Document(legacyRoot, { ...snapshot, format: 5 }, {
+    validateEntry: validate, validateProblem: validate, validateRequest: validate, validateTurnFact: validate,
+  })
+  const stores = [engine.store, new MemoryStore({ stateRoot: legacyRoot })]
+  const index = buildRecallIndex(snapshot.entries)
+  for (const [, term] of cases) {
+    for (const prompt of [term, `检查 ${term}`, `错误 ${term}`]) {
+      const options = { prompt, scope: hash('unrelated'), environment: hash('unrelated') }
+      const full = rankForRecall(snapshot.entries, options)
+      assert.equal(full.length, 1, prompt)
+      const ids = recallCandidates(index, prompt)
+      const selections = [snapshot.entries.filter(row => ids.has(row.id))]
+      for (const store of stores) {
+        const manifest = readFileSync(store.path)
+        selections.push(store.readRecallView(prompt).entries)
+        assert.deepEqual(readFileSync(store.path), manifest)
+      }
+      for (const selected of selections) {
+        assert.deepEqual(projection(rankForRecall(selected, options)), projection(full), prompt)
+        assert.deepEqual(projection(rankForRecallNormalized(selected, options)),
+          projection(rankForRecallNormalized(snapshot.entries, options)), prompt)
+        assert.deepEqual(selectRecall(selected, options), selectRecall(snapshot.entries, options), prompt)
+        assert.deepEqual(selectRecallNormalized(selected, options),
+          selectRecallNormalized(snapshot.entries, options), prompt)
+      }
+    }
+  }
 })

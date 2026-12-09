@@ -31,11 +31,13 @@
 import { createHash } from 'node:crypto'
 import { opendirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
+import { types } from 'node:util'
 import { LearningError, MAX_STORE_BYTES, check } from '../src/store.mjs'
 import { commitMemoryFile, prepareMemoryDirectory, readBoundedMemoryFileBytes, resolveMemoryDirectory,
   withMemoryStoreLock, decodeMemoryDocument, REQUEST_AUDIT_LIMIT }
   from './storage.mjs'
 import { completedTidy, tidyBatch, tidyDay, tidyReader } from './idle-tidy.mjs'
+import { workflowChecksValid } from './workflow-checks.mjs'
 import { problemLoopValid, problemRowValid, ensureProblemLoop } from '../src/problems.mjs'
 import { PYTHON_RECEIPT_BIRTH_PROOF_MAX_BYTES, pythonReceiptBirthProofValid } from '../src/failure-evidence.mjs'
 import { ADAPTIVE_TASK_OPERATION_IDS } from './adaptive-operations.mjs'
@@ -857,6 +859,9 @@ export function validateDoc(doc) {
   }
   if (!isPlainObject(doc.controls) || typeof doc.controls.userPaused !== 'boolean'
     || Object.keys(doc.controls).some(key => key !== 'userPaused')) throw new LearningError('invalid_memory')
+  if (doc.workflowChecks !== undefined && !workflowChecksValid(doc.workflowChecks)) {
+    throw new LearningError('invalid_memory')
+  }
   if (doc.corrections === undefined) doc.corrections = [] // additive default: old docs migrate, nothing lost
   if (!Array.isArray(doc.corrections) || doc.corrections.length > 64
     || !doc.corrections.every(correctionValid)) throw new LearningError('invalid_memory')
@@ -994,7 +999,8 @@ export class MemoryStore {
       throw new LearningError('state_unavailable')
     }
   }
-  #readSnapshotAt(root, { recallPrompt = null, extraEntryIds = [], includeRequests = true } = {}) {
+  #readSnapshotAt(root, { recallPrompt = null, extraEntryIds = [], includeRequests = true,
+    comparisonEntries = null, copyEntries = true } = {}) {
     const bytes = this.#readManifestBytes(root)
     if (bytes === null) return { doc: createDoc(), exists: false, bytes, manifest: null }
     let doc
@@ -1009,7 +1015,8 @@ export class MemoryStore {
             { validateEntry: row => check(entryValid(row), 'invalid_memory'),
               validateProblem: row => check(problemRowValid(row), 'invalid_memory'),
               validateTurnFact: row => check(factValid(row), 'invalid_memory'),
-              validateRequest: row => check(requestValid(row), 'invalid_memory'), includeRequests })
+              validateRequest: row => check(requestValid(row), 'invalid_memory'), includeRequests,
+              comparisonEntries, copyEntries })
         } else {
           doc = loadV6Document(root, manifest, { includeEntries: false, includeProblems: false,
             includeRequests: false, includeHistory: false, includeAdaptiveHistory: false,
@@ -1131,6 +1138,19 @@ export class MemoryStore {
     const snapshot = this.#readSnapshotAt(root, { includeRequests: false })
     return this.#attachRequestAccess(snapshot.doc, root, snapshot.manifest)
   }
+  // Both projections still validate the whole snapshot. Cached entry rows stay inside the store.
+  readPaused() {
+    const { doc } = this.#readSnapshotAt(this.#resolveRoot(), { includeRequests: false, copyEntries: false })
+    return doc.controls.userPaused === true
+  }
+  readDigestInputs() {
+    const { doc } = this.#readSnapshotAt(this.#resolveRoot(), { includeRequests: false, copyEntries: false })
+    const { digest, turnFacts, checkEvents, problemLoop } = doc
+    const entries = doc.entries.filter(row => row.importedFrom === null)
+      .map(({ id, type, version, parentVersion, createdAt, updatedAt }) =>
+        ({ id, type, version, parentVersion, createdAt, updatedAt }))
+    return { digest, turnFacts, checkEvents, problemLoop, entries }
+  }
   /** One validated document plus its exact bounded source bytes; reads never create or migrate. */
   readSnapshot() {
     const snapshot = this.#readSnapshotAt(this.#resolveRoot())
@@ -1147,7 +1167,8 @@ export class MemoryStore {
   #transaction(mutate, { recallPrompt = null, extraEntryIds = [], includeRequests = true } = {}) {
     const root = this.#resolveRoot({ writable: true })
     return withMemoryStoreLock(root, () => {
-      let source = this.#readSnapshotAt(root, { recallPrompt, extraEntryIds,
+      const comparisonEntries = recallPrompt === null ? [] : null
+      let source = this.#readSnapshotAt(root, { recallPrompt, extraEntryIds, comparisonEntries,
         includeRequests: recallPrompt === null && includeRequests })
       // The one-time format-5 → format-6 migration needs the full legacy ordered collections.
       // Subsequent format-6 recall transactions stay indexed and only open candidates.
@@ -1155,7 +1176,9 @@ export class MemoryStore {
         source = this.#readSnapshotAt(root, { includeRequests })
       }
       const doc = source.doc
-      const beforeDoc = structuredClone(doc)
+      const fullV6 = source.manifest?.format === 6 && recallPrompt === null
+      const beforeDoc = structuredClone(fullV6 ? { ...doc, entries: [] } : doc)
+      if (fullV6) beforeDoc.entries = comparisonEntries
       const requestChanges = new Map()
       this.#attachRequestAccess(doc, root, source.manifest, requestChanges)
       // EVOLUTION016: migrate format3 only inside the one locked commit; pure reads do not rewrite.
@@ -1196,7 +1219,8 @@ export class MemoryStore {
       try {
         const legacyRequests = source.manifest === null ? beforeDoc.requests : []
         if (doc.format !== MEMORY_FORMAT) doc.format = MEMORY_FORMAT
-        const entryChanges = source.manifest === null ? null : diffRows(beforeDoc.entries, doc.entries)
+        const entryChanges = source.manifest === null ? null : diffRows(beforeDoc.entries, doc.entries,
+          source.manifest.format === 6 ? sameV6Entry : undefined)
         const problemChanges = source.manifest === null ? null
           : diffRows(beforeDoc.problemLoop?.problems ?? [], doc.problemLoop?.problems ?? [])
         const turnFactChanges = source.manifest === null ? null
@@ -1243,6 +1267,21 @@ export class MemoryStore {
     if (parsed?.format === 5 && !isV5Manifest(parsed)) throw new LearningError('invalid_memory')
     if (parsed?.format === 6 && !isV6Manifest(parsed)) throw new LearningError('invalid_memory')
     return { root, bytes, manifest: isV6Manifest(parsed) ? parsed : isV5Manifest(parsed) ? parsed : null }
+  }
+  workflowCheck(scope) {
+    const { root, bytes, manifest } = this.#readRawManifest()
+    if (bytes === null) return { paused: false, policy: undefined }
+    if (manifest === null) {
+      const { doc } = this.#readSnapshotAt(root)
+      return { paused: doc.controls.userPaused, policy: doc.workflowChecks?.find(row => row.id === scope) }
+    }
+    const controls = readStoredObject(root, manifest.coreRefs.controls)
+    check(typeof controls?.userPaused === 'boolean', 'invalid_memory')
+    const reference = manifest.coreRefs.workflowChecks
+    if (reference === undefined) return { paused: controls.userPaused, policy: undefined }
+    const policies = readStoredObject(root, reference)
+    check(workflowChecksValid(policies), 'invalid_memory')
+    return { paused: controls.userPaused, policy: policies.find(row => row.id === scope) }
   }
   tidyIdle(now, dailyHour, admit) {
     const root = this.#resolveRoot()
@@ -1304,14 +1343,36 @@ export class MemoryStore {
   }
 }
 
-function diffRows(before, after) {
+const sameJson = (before, after) => JSON.stringify(before) === JSON.stringify(after)
+
+function sameScalarEntry(before, after) {
+  if (before === null || after === null || types.isProxy(after)
+    || Object.getPrototypeOf(after) !== Object.prototype || 'toJSON' in after) return false
+  const beforeKeys = Object.keys(before)
+  const afterKeys = Object.keys(after)
+  if (beforeKeys.length !== afterKeys.length) return false
+  for (let index = 0; index < beforeKeys.length; index += 1) {
+    const key = beforeKeys[index]
+    const value = before[key]
+    const type = typeof value
+    if (key !== afterKeys[index]
+      || value !== null && type !== 'string' && type !== 'number' && type !== 'boolean'
+      || Object.getOwnPropertyDescriptor(after, key)?.value !== value) return false
+  }
+  return true
+}
+
+// Unchanged scalar rows have identical JSON. Preserve the original comparison for other rows.
+const sameV6Entry = (before, after) => sameScalarEntry(before, after) || sameJson(before, after)
+
+function diffRows(before, after, same = sameJson) {
   const left = new Map(before.map(row => [row.id, row]))
   const right = new Map(after.map(row => [row.id, row]))
   const changes = []
   for (const id of new Set([...left.keys(), ...right.keys()])) {
     const old = left.get(id) ?? null
     const next = right.get(id) ?? null
-    if (JSON.stringify(old) === JSON.stringify(next)) continue
+    if (same(old, next)) continue
     changes.push({ id, before: old, after: next })
   }
   return changes

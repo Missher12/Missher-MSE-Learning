@@ -1,6 +1,6 @@
 {
   "name": "@missher/dsh-mse-learning",
-  "version": "1.5.3",
+  "version": "1.6.8",
   "description": "Native DSH learning from corrections and concrete failures, with adaptive recall evidence and activity history.",
   "type": "module",
   "private": true,
@@ -37,6 +37,8 @@
     "rebuild/mid-turn-recall.mjs",
     "rebuild/mid-turn-selection.mjs",
     "rebuild/recall.mjs",
+    "rebuild/recall-entry-page.mjs",
+    "rebuild/recall-entry-page.wasm",
     "rebuild/recall-index.mjs",
     "rebuild/recall-budget.mjs",
     "rebuild/recall-budget-constants.mjs",
@@ -54,6 +56,7 @@
     "rebuild/recall-user-rule-priority.mjs",
     "rebuild/time.mjs",
     "rebuild/typert.mjs",
+    "rebuild/workflow-checks.mjs",
     "src/checks.mjs",
     "src/failure-evidence.mjs",
     "src/failure-lessons.mjs",
@@ -118,6 +121,7 @@
     "test": "node --test rebuild/*.test.mjs scripts/rsi/*.test.mjs",
     "pack:local": "node scripts/pack.mjs --dsh-only",
     "pack:dsh": "node scripts/pack.mjs --dsh-only",
-    "verify:package": "node scripts/verify-package.mjs"
+    "verify:package": "node scripts/verify-package.mjs",
+    "build:rust": "node scripts/build-recall-wasm.mjs"
   }
 }

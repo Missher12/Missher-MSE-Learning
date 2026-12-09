@@ -21,7 +21,8 @@ test('a release with the same selector must still establish a gain on its curren
     }
     const compatible=verifyRecallQualification(copy)
     assert.equal(compatible.ok,true)
-    assert.equal(compatible.compatibility,'method-history-page-growth-v1')
+    // The current release registers ITS OWN reviewed tuple; the frozen identity above is unchanged.
+    assert.equal(compatible.compatibility,'analyzer-memo-and-normalization-prefilter-v1')
     const evolution=join(copy,'rebuild/evolution.mjs')
     const evolutionSource=readFileSync(evolution,'utf8')
     writeFileSync(evolution,evolutionSource+'\n')

@@ -7,7 +7,8 @@ import { commitMemoryFile, syncMemoryDirectory } from './storage.mjs'
 import { V5_BUCKETS, V5_TURN_FACT_BUCKETS, V5_REQUEST_PROJECTION_LIMIT,
   readStoredObject, readStoredObjectValue, putStoredObject, withStoredObjectBatch, syncStoredObjects,
   updateStoredRequestIndex, getV5MigrationSource, isV5Manifest, v5RequestObjectReferences } from './storage-v5.mjs'
-import { entryRecallFeatures, queryRecallFeatures } from './recall-index.mjs'
+import { entryRecallFeatures, queryRecallFeatures, recallCandidatesFromFeatures } from './recall-index.mjs'
+import { decodeRecallEntryPage, readIndexedEntryRows, recallPageBytes } from './recall-entry-page.mjs'
 
 export const V6_STORAGE_SCHEMA = 'mse-growth-store-v1'
 export const V6_COLLECTION_PAGE_ROWS = 256
@@ -30,34 +31,57 @@ const collectionPageFits = (rows, depth) => rows.length <= V6_COLLECTION_PAGE_RO
   && Buffer.byteLength(JSON.stringify({ kind: 'collection-leaf', depth, rows }), 'utf8')
     <= V6_COLLECTION_PAGE_BYTES
 
-function collectionNode(root, reference, depth, cache = null) {
-  if (reference === null) return emptyCollection(depth)
-  const cached = cache?.get(reference)
-  if (cached !== undefined) {
-    check(cached.depth === depth, 'invalid_memory')
-    return cached
-  }
-  const node = cache === null ? readStoredObject(root, reference) : readStoredObjectValue(root, reference)
-  check(plainObject(node) && node.depth === depth, 'invalid_memory')
+// Cache structural validation with the file identity. Cached rows are read-only here.
+function validateCollectionNode(node) {
+  check(plainObject(node) && Number.isInteger(node.depth) && node.depth >= 0 && node.depth <= 64,
+    'invalid_memory')
+  const { depth } = node
   if (node.kind === 'collection-leaf') {
-    check(Array.isArray(node.rows) && node.rows.length <= V6_COLLECTION_PAGE_ROWS
-      && node.rows.every(row => Array.isArray(row) && row.length === 3
+    if (node[recallPageBytes] === undefined) check(Array.isArray(node.rows) && node.rows.length <= V6_COLLECTION_PAGE_ROWS
+      && node.rows.every((row, index) => Array.isArray(row) && row.length === 3
         && typeof row[0] === 'string' && row[0].length > 0 && row[0].length <= 256
-        && Number.isSafeInteger(row[1]) && row[1] >= 0)
-      && new Set(node.rows.map(row => row[0])).size === node.rows.length
-      && node.rows.every((row, index) => index === 0 || compareText(node.rows[index - 1][0], row[0]) < 0)
+        && Number.isSafeInteger(row[1]) && row[1] >= 0
+        && (index === 0 || compareText(node.rows[index - 1][0], row[0]) < 0))
       && (collectionPageFits(node.rows, depth)
         || node.rows.length === 1 && Buffer.byteLength(JSON.stringify(node), 'utf8') <= MAX_STORE_BYTES),
     'invalid_memory')
-    cache?.set(reference, node)
     return node
   }
   check(node.kind === 'collection-branch' && depth < 64 && plainObject(node.children)
     && Object.keys(node.children).length > 0
     && Object.entries(node.children).every(([key, ref]) => /^[a-f0-9]$/u.test(key) && HASH.test(ref)),
   'invalid_memory')
-  cache?.set(reference, node)
   return node
+}
+
+const decodeCollection = bytes => validateCollectionNode(JSON.parse(bytes.toString('utf8')))
+const decodeIndexedCollection = bytes => validateCollectionNode(decodeRecallEntryPage(bytes))
+
+function collectionNode(root, reference, depth, decode = decodeCollection) {
+  if (reference === null) return emptyCollection(depth)
+  const node = readStoredObjectValue(root, reference, decode)
+  check(node.depth === depth, 'invalid_memory')
+  return node
+}
+
+const shallowJsonCopy = value => Array.isArray(value) ? value.slice() : { ...value }
+
+function copyCollectionValue(value) {
+  if (value === null || typeof value !== 'object') return value
+  const copy = shallowJsonCopy(value)
+  const pending = [copy]
+  // Historical JSON can be nested deeper than structuredClone's native stack can handle.
+  while (pending.length) {
+    const node = pending.pop()
+    for (const key of Object.keys(node)) {
+      const child = node[key]
+      if (child === null || typeof child !== 'object') continue
+      const owned = shallowJsonCopy(child)
+      node[key] = owned
+      pending.push(owned)
+    }
+  }
+  return copy
 }
 
 function collectionBranch(root, depth, rows) {
@@ -79,10 +103,10 @@ function collectionBranch(root, depth, rows) {
 
 function buildCollectionNode(root, depth, rows) {
   const sorted = [...rows].sort((left, right) => compareText(left[0], right[0]))
-  const leaf = { kind: 'collection-leaf', depth, rows: sorted }
-  const bytes = Buffer.byteLength(JSON.stringify(leaf), 'utf8')
-  if (collectionPageFits(sorted, depth) || sorted.length === 1 && bytes <= MAX_STORE_BYTES) {
-    return putStoredObject(root, leaf)
+  const bytes = jsonBytes({ kind: 'collection-leaf', depth, rows: sorted })
+  if ((sorted.length <= V6_COLLECTION_PAGE_ROWS && bytes.length <= V6_COLLECTION_PAGE_BYTES)
+    || (sorted.length === 1 && bytes.length <= MAX_STORE_BYTES)) {
+    return putStoredObject(root, bytes)
   }
   return collectionBranch(root, depth, sorted)
 }
@@ -103,14 +127,7 @@ function updateCollectionNode(root, reference, depth, key, value, sequence) {
   const rows = new Map(node.rows.map(row => [row[0], row]))
   if (value === null) rows.delete(key)
   else rows.set(key, [key, sequence, value])
-  if (rows.size === 0) return null
-  const sorted = [...rows.values()].sort((left, right) => compareText(left[0], right[0]))
-  const leaf = { kind: 'collection-leaf', depth, rows: sorted }
-  const bytes = Buffer.byteLength(JSON.stringify(leaf), 'utf8')
-  if (collectionPageFits(sorted, depth) || sorted.length === 1 && bytes <= MAX_STORE_BYTES) {
-    return putStoredObject(root, leaf)
-  }
-  return collectionBranch(root, depth, sorted)
+  return rows.size === 0 ? null : buildCollectionNode(root, depth, [...rows.values()])
 }
 
 function lookupCollection(root, roots, key) {
@@ -120,21 +137,6 @@ function lookupCollection(root, roots, key) {
   let depth = roots === null ? 0 : 2
   while (reference !== null) {
     const node = collectionNode(root, reference, depth)
-    if (node.kind === 'collection-leaf') {
-      const row = node.rows.find(item => item[0] === key)
-      return row === undefined ? undefined : { sequence: row[1], value: row[2] }
-    }
-    reference = node.children[route.slice(depth, depth + 1)] ?? null
-    depth += 1
-  }
-  return undefined
-}
-
-function lookupCollectionRoot(root, reference, key, cache = null) {
-  const route = hash(key)
-  let depth = 0
-  while (reference !== null) {
-    const node = collectionNode(root, reference, depth, cache)
     if (node.kind === 'collection-leaf') {
       const row = node.rows.find(item => item[0] === key)
       return row === undefined ? undefined : { sequence: row[1], value: row[2] }
@@ -156,7 +158,7 @@ export function* v6EntryPages(root, reference, prefix, after) {
   if (reference === null || (prefix <= after && !after.startsWith(prefix))) return
   const node = collectionNode(root, reference, prefix.length)
   if (node.kind === 'collection-leaf') {
-    if (prefix > after) yield { prefix, entries: node.rows.map(row => row[2]) }
+    if (prefix > after) yield { prefix, entries: node.rows.map(row => copyCollectionValue(row[2])) }
     return
   }
   for (const key of Object.keys(node.children).sort()) {
@@ -164,40 +166,33 @@ export function* v6EntryPages(root, reference, prefix, after) {
   }
 }
 
-function walkCollection(root, reference, depth, rows, cache = null, markEntries = false) {
+function walkCollection(root, reference, depth, rows, markEntries) {
   if (reference === null) return
-  const node = collectionNode(root, reference, depth, cache)
+  const node = collectionNode(root, reference, depth)
   if (node.kind === 'collection-leaf') {
     if (markEntries) for (const row of node.rows) entryPageDepth.set(row[2], depth)
     rows.push(...node.rows)
     return
   }
   for (const selector of Object.keys(node.children).sort()) {
-    walkCollection(root, node.children[selector], depth + 1, rows, cache, markEntries)
+    walkCollection(root, node.children[selector], depth + 1, rows, markEntries)
   }
 }
 
 function collectionRows(root, roots, expectedCount, markEntries = false) {
   const rows = []
-  const cache = new Map()
-  for (const reference of roots) if (reference !== null) walkCollection(root, reference, 2, rows, cache, markEntries)
+  for (const reference of roots) if (reference !== null) walkCollection(root, reference, 2, rows, markEntries)
   check(rows.length === expectedCount, 'invalid_memory')
   rows.sort((left, right) => left[1] - right[1])
-  check(new Set(rows.map(row => row[0])).size === rows.length
-    && new Set(rows.map(row => row[1])).size === rows.length, 'invalid_memory')
-  return rows.map(row => row[2])
+  const keys = new Set()
+  return rows.map(([key, sequence, value], index) => {
+    check((index === 0 || rows[index - 1][1] !== sequence) && !keys.has(key), 'invalid_memory')
+    keys.add(key)
+    return value
+  })
 }
 
-function singleCollectionRows(root, reference, expectedCount, cache = null) {
-  if (reference === null) { check(expectedCount === 0, 'invalid_memory'); return [] }
-  const rows = []
-  walkCollection(root, reference, 0, rows, cache)
-  check(rows.length === expectedCount && new Set(rows.map(row => row[0])).size === rows.length,
-    'invalid_memory')
-  return rows.map(row => row[2]).sort(compareText)
-}
-
-function lookupCollectionMany(root, roots, keys, cache = null) {
+function lookupCollectionMany(root, roots, keys) {
   const found = new Map()
   const byBucket = new Map()
   for (const key of keys) {
@@ -208,11 +203,14 @@ function lookupCollectionMany(root, roots, keys, cache = null) {
   }
   const visit = (reference, depth, wanted) => {
     if (reference === null || wanted.length === 0) return
-    const node = collectionNode(root, reference, depth, cache)
+    // Each bucket is visited once. Keep matched rows while a transient page can be released.
+    const node = collectionNode(root, reference, depth, decodeIndexedCollection)
     if (node.kind === 'collection-leaf') {
       const keysNeeded = new Set(wanted)
-      for (const row of node.rows) if (keysNeeded.has(row[0])) {
-        found.set(row[0], { sequence: row[1], value: row[2], depth })
+      const indexed = node[recallPageBytes] !== undefined
+      const rows = indexed ? readIndexedEntryRows(node, keysNeeded) : node.rows
+      for (const [key, sequence, value] of rows) {
+        if (indexed || keysNeeded.has(key)) found.set(key, { sequence, value: indexed ? value : copyCollectionValue(value), depth })
       }
       return
     }
@@ -308,18 +306,27 @@ function usageOnlyEntryChange(change) {
   return JSON.stringify(withoutUsage(change.before)) === JSON.stringify(withoutUsage(change.after))
 }
 
-function applyEntryUsage(entries, hotState, validateEntry = null) {
-  const byId = new Map(hotState.entryUsage.map(row => [row.id, row]))
-  for (const entry of entries) {
-    const usage = byId.get(entry.id)
-    if (usage === undefined) continue
-    entry.injected = usage.injected
-    entry.lastInjectedAt = usage.lastInjectedAt
-    if (usage.methodStats === null) delete entry.methodStats
-    else entry.methodStats = structuredClone(usage.methodStats)
-    validateEntry?.(entry)
-  }
-  return entries
+function applyEntryUsage(entry, usage) {
+  entry.injected = usage.injected
+  entry.lastInjectedAt = usage.lastInjectedAt
+  if (usage.methodStats === null) delete entry.methodStats
+  else entry.methodStats = structuredClone(usage.methodStats)
+}
+
+function loadEntries(root, manifest, { validateEntry, comparisonEntries, copyEntries }) {
+  const usageById = new Map(manifest.hotState.entryUsage.map(row => [row.id, row]))
+  const rows = collectionRows(root, manifest.entryRoots, manifest.entryCount, copyEntries)
+  return rows.map(stored => {
+    const usage = usageById.get(stored.id)
+    const original = usage === undefined ? stored : { ...stored }
+    if (usage !== undefined) applyEntryUsage(original, usage)
+    // The writer only compares these originals. Ordinary snapshots and drafts get owned rows.
+    comparisonEntries?.push(original)
+    const entry = copyEntries ? copyCollectionValue(original) : original
+    if (copyEntries) entryPageDepth.set(entry, entryPageDepth.get(stored))
+    if (usage !== undefined) check(validateEntry?.(entry) !== false, 'invalid_memory')
+    return entry
+  })
 }
 
 export function isV6Manifest(value) {
@@ -667,23 +674,14 @@ function updateRecallRoots(root, priorRoots, changes) {
   return roots
 }
 
-function candidateIds(root, roots, prompt, { collectionCache = null, featureCache = null,
-  postingListCache = null } = {}) {
-  const formatIds = new Set()
-  const bigramIds = new Set()
-  const strongCounts = new Map()
-  for (const feature of queryRecallFeatures(prompt)) {
-    const bucket = bucketOf(hash(feature))
+function candidateIds(root, roots, prompt) {
+  const featureCache = new Map()
+  const postingListCache = new Map()
+  return recallCandidatesFromFeatures(queryRecallFeatures(prompt), feature => {
     const row = lookupFeature(root, roots, feature, featureCache)
-    if (row === null) continue
-    const ids = row[1] === null ? postingIds(root, row[2], row[3], postingListCache) : row[1]
-    if (feature.startsWith('f:')) for (const id of ids) formatIds.add(id)
-    else if (feature.startsWith('b:')) for (const id of ids) bigramIds.add(id)
-    else if (feature.startsWith('s:')) for (const id of ids) strongCounts.set(id, (strongCounts.get(id) ?? 0) + 1)
-  }
-  const ids = new Set(formatIds)
-  for (const [id, count] of strongCounts) if (count >= 2 || count >= 1 && bigramIds.has(id)) ids.add(id)
-  return ids
+    if (row === null) return []
+    return row[1] === null ? postingIds(root, row[2], row[3], postingListCache) : row[1]
+  })
 }
 
 function readTurnFacts(root, manifest, validateTurnFact) {
@@ -714,10 +712,10 @@ function writeTurnFacts(root, values, validateTurnFact) {
 export function loadV6Document(root, manifest, { validateEntry, validateProblem,
   validateRequest = null, validateTurnFact = null, includeEntries = true,
   includeProblems = true, includeRequests = true, includeHistory = true,
-  includeAdaptiveHistory = true, includeStrategyHistory = true } = {}) {
+  includeAdaptiveHistory = true, includeStrategyHistory = true, comparisonEntries = null, copyEntries = true } = {}) {
   check(isV6Manifest(manifest), 'invalid_memory')
   const doc = { format: 6, updatedAt: manifest.updatedAt,
-    entries: includeEntries ? collectionRows(root, manifest.entryRoots, manifest.entryCount, true) : [],
+    entries: includeEntries ? loadEntries(root, manifest, { validateEntry, comparisonEntries, copyEntries }) : [],
     requests: includeRequests ? manifest.requestProjection.map(projected => {
       const row = readV6Request(root, manifest, projected.ticket, validateRequest)
       check(row !== undefined, 'invalid_memory')
@@ -725,25 +723,25 @@ export function loadV6Document(root, manifest, { validateEntry, validateProblem,
     }) : [],
     turnFacts: readTurnFacts(root, manifest, validateTurnFact) }
   for (const [key, reference] of Object.entries(manifest.coreRefs)) doc[key] = readStoredObject(root, reference)
-  if (includeHistory) doc.methodHistory = collectionRows(root, manifest.methodHistoryRoots, manifest.methodHistoryCount)
+  if (includeHistory) {
+    doc.methodHistory = copyCollectionValue(collectionRows(root, manifest.methodHistoryRoots, manifest.methodHistoryCount))
+  }
   if (includeAdaptiveHistory) {
-    doc.adaptiveHistory = collectionRows(root, manifest.adaptiveHistoryRoots, manifest.adaptiveHistoryCount)
+    doc.adaptiveHistory = copyCollectionValue(collectionRows(root, manifest.adaptiveHistoryRoots, manifest.adaptiveHistoryCount))
   }
   if (includeStrategyHistory) {
-    doc.recallStrategyHistory = collectionRows(root, manifest.recallStrategyHistoryRoots,
-      manifest.recallStrategyHistoryCount)
+    doc.recallStrategyHistory = copyCollectionValue(collectionRows(root, manifest.recallStrategyHistoryRoots,
+      manifest.recallStrategyHistoryCount))
   }
   // A transaction may append before trimming. The committed manifest must stay valid throughout.
   doc.receipts = structuredClone(manifest.hotState.receipts)
   doc.midTurnReceipts = structuredClone(manifest.hotState.midTurnReceipts)
   doc.turnUsage = structuredClone(manifest.hotState.turnUsage)
-  if (includeEntries) applyEntryUsage(doc.entries, manifest.hotState,
-    row => check(validateEntry?.(row) !== false, 'invalid_memory'))
   if (includeProblems && manifest.problemHeader !== null) {
     const header = readStoredObject(root, manifest.problemHeader)
     check(plainObject(header) && header.format === 1, 'invalid_memory')
-    const problems = collectionRows(root, manifest.problemRoots, manifest.problemCount)
-    const seenEvents = collectionRows(root, manifest.seenEventRoots, manifest.seenEventCount)
+    const problems = copyCollectionValue(collectionRows(root, manifest.problemRoots, manifest.problemCount))
+    const seenEvents = copyCollectionValue(collectionRows(root, manifest.seenEventRoots, manifest.seenEventCount))
     for (const row of problems) validateProblem?.(row)
     doc.problemLoop = { format: header.format, problems, seenEvents }
   }
@@ -890,28 +888,19 @@ export function writeV6Document(root, doc, options = {}) {
 
 export function readV6RecallCandidates(root, manifest, prompt, { validateEntry, extraIds = [] } = {}) {
   check(isV6Manifest(manifest) && typeof prompt === 'string', 'invalid_memory')
-  const collectionCache = new Map()
-  const featureCache = new Map()
-  const postingListCache = new Map()
-  const ids = candidateIds(root, manifest.recallRoots, prompt,
-    { collectionCache, featureCache, postingListCache })
+  const ids = candidateIds(root, manifest.recallRoots, prompt)
   const requested = new Set([...ids, ...extraIds])
-  const loaded = lookupCollectionMany(root, manifest.entryRoots, requested, collectionCache)
+  const loaded = lookupCollectionMany(root, manifest.entryRoots, requested)
   for (const id of extraIds) if (loaded.has(id)) ids.add(id)
   const usageById = new Map(manifest.hotState.entryUsage.map(row => [row.id, row]))
   const rows = []
   for (const id of ids) {
     const stored = loaded.get(id)
     check(stored !== undefined, 'invalid_memory')
-    const entry = structuredClone(stored.value)
+    const entry = stored.value
     entryPageDepth.set(entry, stored.depth)
     const usage = usageById.get(id)
-    if (usage !== undefined) {
-      entry.injected = usage.injected
-      entry.lastInjectedAt = usage.lastInjectedAt
-      if (usage.methodStats === null) delete entry.methodStats
-      else entry.methodStats = structuredClone(usage.methodStats)
-    }
+    if (usage !== undefined) applyEntryUsage(entry, usage)
     validateEntry?.(entry)
     rows.push({ sequence: stored.sequence, entry })
   }
@@ -955,8 +944,9 @@ export function v6GetMethodHistory(root, manifest, entryId, version, validateRow
   if (found === undefined) return undefined
   check(found.sequence < manifest.nextMethodHistorySequence
     && found.value?.entryId === entryId && found.value?.version === version, 'invalid_memory')
-  validateRow?.(found.value)
-  return found.value
+  const value = copyCollectionValue(found.value)
+  validateRow?.(value)
+  return value
 }
 
 export function v6HasRecallStrategyHistory(root, manifest, row) {
