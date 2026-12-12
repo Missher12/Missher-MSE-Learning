@@ -44,6 +44,11 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     settingsTitle: '自我进化', runtimeGroup: '学习', scheduleGroup: '调度与召回',
     tabOverview: '常规', tabLessons: '经验', tabRecall: '召回', tabTasks: '任务', tabUsage: '学习状态',
     tabActivity: '活动',
+    learningCount: '{count} 条在用经验', learningWindow: '按每条经验的当前修订版统计',
+    learningInjected: '曾随召回注入', learningChecked: '有客观检查通过记录',
+    learningNoEntries: '暂无在用经验', learningPending: '待整理纠正', learningInFlight: '未结后台请求',
+    learningReceiptTitle: '近期注入回执', learningNoReceipts: '暂无注入回执',
+    learningUnsettled: '待结算',
     activityTitle: '活动', activityToday: '今天新增', activityWeek: '本周新增',
     activityRetained: '当前保留', activityEntries: '条', activityDay: '每日', activityWeekMode: '每周',
     activityTotal: '累计', activityChart: '活动热力图',
@@ -157,7 +162,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     correctionsDecision: '最近决定', corrDurable: '长期', corrOneOff: '临时', corrUncertain: '长期性不明',
     corrGlobal: '全局', corrProject: '项目', corrScopeUnknown: '范围不明',
     corrSaved: '保存', corrIgnored: '忽略', corrContextOmitted: '上下文省略',
-    existingSection: '现存经验', existingCount: '现存规则与经验', existingInjected: '注入合计',
+    existingSection: '现存经验', existingInjected: '注入合计',
     existingRecurrences: '复发合计', goLessons: '查看经验',
     auditedRetry: '审计重试', auditedRetryHint: '重试可能计费。',
     noEntries: '暂无经验。', noRecall: '暂无注入记录。', noTasks: '暂无后台请求。',
@@ -172,6 +177,11 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     settingsTitle: 'Self-evolution', runtimeGroup: 'Learning', scheduleGroup: 'Schedule and recall',
     tabOverview: 'Overview', tabLessons: 'Lessons', tabRecall: 'Recall', tabTasks: 'Tasks',
     tabUsage: 'Learning', tabActivity: 'Activity', refresh: 'Refresh', loading: 'Loading…',
+    learningCount: '{count} active entries', learningWindow: 'Counts use the current revision of each entry',
+    learningInjected: 'Injected during recall', learningChecked: 'With a passed objective check',
+    learningNoEntries: 'No active entries yet', learningPending: 'Pending corrections',
+    learningInFlight: 'Unsettled background requests', learningReceiptTitle: 'Recent injection receipts',
+    learningNoReceipts: 'No injection receipts yet', learningUnsettled: 'Unsettled',
     statusUnreadable: 'Status unavailable', lastRead: 'Last read',
     storageInvalidMemory: 'Memory validation failed. Writes and background learning are paused.',
     storageInvalidStore: 'Memory path is unsafe. Writes and background learning are paused.',
@@ -258,7 +268,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     correctionsDecision: 'Recent decisions', corrDurable: 'Reusable', corrOneOff: 'One-off',
     corrUncertain: 'Uncertain', corrGlobal: 'Global', corrProject: 'Project', corrScopeUnknown: 'Scope unknown',
     corrSaved: 'Saved', corrIgnored: 'Ignored', corrContextOmitted: 'Context omitted',
-    existingSection: 'Retained entries', existingCount: 'Rules and lessons', existingInjected: 'Offers',
+    existingSection: 'Retained entries', existingInjected: 'Offers',
     existingRecurrences: 'Recurrences', goLessons: 'View lessons',
     auditedRetry: 'Audited retry',
     auditedRetryHint: 'Retries may incur charges.',
@@ -487,6 +497,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
   const WAIT_ZH = { paused: '已暂停', in_flight: '已有一次后台复盘在进行', busy: '前台任务进行中，稍后再试',
     done_today: '今天已总结', no_activity: '空白日已跳过', no_route: '还没有可用的模型路由',
     digest_sources_unverified: '当日事实来源无法核验，已安全跳过',
+    retry_low_yield: '同一路线两次精简重试仍被截断，暂缓自动重试',
+    material_exhausted: '已用完自动尝试次数，等待新证据或人工复核',
     digest_facts_filtered: '部分事实来源未核验，已安全跳过',
     source_unproven: '证据没有可证来源，安全等待',
     digest_ledger_full: '日账身份容量已满，诚实等待',
@@ -498,11 +510,13 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     entry_capacity: '学习库条目已满，新经验暂缓保存',
     background_error_unexpected: '后台学习暂时异常，请查看诊断记录', null: '—' }
   // MSE21: a REAL next step for a settled task (never a fake dash / generic failure).
-  const NEXT_ZH = { in_flight: '调用中', retry_pending: '已知费用，待唯一重试',
+  const NEXT_ZH = { retry_low_yield: WAIT_ZH.retry_low_yield, retry_paused: '已暂停自动重试', in_flight: '调用中', retry_pending: '已知费用，待唯一重试',
     exhausted_needs_evidence: '已用尽，需新证据或人工审计', unknown_cost_hold: '未知费用持有，不会自动重放' }
   const WAIT_EN = { paused: 'Paused', in_flight: 'Another background task is running', busy: 'Foreground work is active',
     done_today: 'Summary already completed today', no_activity: 'Empty day skipped', no_route: 'No model route available',
     digest_sources_unverified: 'Daily sources could not be verified; skipped safely',
+    retry_low_yield: 'Two short retries were cut off on this route. Automatic retries are on hold.',
+    material_exhausted: 'Automatic attempts exhausted. Waiting for new evidence or review.',
     digest_facts_filtered: 'Some unverified facts were excluded', source_unproven: 'Waiting for attributable evidence',
     digest_ledger_full: 'Daily ledger is full', reflection_truncation_exhausted: 'Output remained truncated; new evidence or review is needed',
     reflection_compaction_exhausted: 'Output could not fit; new evidence or review is needed',
@@ -510,7 +524,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     unknown_cost_never_auto_replayed: 'Unknown-cost call held; it will not be replayed',
     background_error_invalid_memory: 'Background result failed validation; check diagnostics', entry_capacity: 'Memory is full; new lessons are on hold',
     background_error_unexpected: 'Background learning failed; check diagnostics', null: '—' }
-  const NEXT_EN = { in_flight: 'Running', retry_pending: 'One known-cost retry pending',
+  const NEXT_EN = { retry_low_yield: WAIT_EN.retry_low_yield, retry_paused: 'Automatic retries paused', in_flight: 'Running', retry_pending: 'One known-cost retry pending',
     exhausted_needs_evidence: 'No retries remain; new evidence or review is needed',
     unknown_cost_hold: 'Unknown-cost call held; no replay' }
   const OUTCOME_ZH = { completed: zh.outcomeCompleted, aborted: zh.outcomeAborted,
@@ -667,6 +681,25 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-metrics>div{padding:10px 12px;min-width:0;overflow-wrap:anywhere}
 .mse-details .mse-metrics>div+div{border-inline-start:1px solid var(--dsw-alias-border-l2)}
 .mse-details .mse-metrics-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mse-details .mse-learning-overview{margin-bottom:24px;min-width:0}
+.mse-details .mse-learning-overview>.mse-section-title{margin-top:2px}
+.mse-details .mse-learning-scope{margin:0 0 12px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+.mse-details .mse-learning-meters{display:grid;gap:12px;margin-bottom:12px}
+.mse-details .mse-learning-meter-label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px;font-size:13px;line-height:20px}
+.mse-details .mse-learning-value{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary);font-weight:500}
+.mse-details .mse-learning-meter,.mse-details .mse-learning-receipt-bar{display:flex;overflow:hidden;height:6px;border-radius:999px;background:var(--dsw-alias-bg-module-platform)}
+.mse-details .mse-learning-meter span{height:100%;border-radius:inherit;background:var(--dsw-alias-label-primary)}
+.mse-details .mse-learning-receipt-bar{gap:2px;margin-bottom:8px}
+.mse-details .mse-learning-receipt-bar span{flex-basis:0}
+.mse-details .mse-learning-receipts [data-outcome="verified"]{background:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
+.mse-details .mse-learning-receipts [data-outcome="failed"]{background:var(--dsw-alias-state-error-primary)}
+.mse-details .mse-learning-receipts [data-outcome="unknown"]{background:var(--dsw-alias-label-tertiary)}
+.mse-details .mse-learning-receipts [data-outcome="unsettled"]{background:var(--dsw-alias-label-primary)}
+.mse-details .mse-learning-receipts [data-outcome="cancelled"]{background:var(--dsw-alias-border-l2)}
+.mse-details .mse-learning-legend,.mse-details .mse-learning-queue{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:0;list-style:none;font-size:12px;line-height:20px}
+.mse-details .mse-learning-queue{margin-bottom:8px;color:var(--dsw-alias-label-secondary)}
+.mse-details .mse-learning-legend li{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-label-secondary)}
+.mse-details .mse-learning-swatch{width:7px;height:7px;border-radius:50%;flex:none}
 .mse-details .mse-statline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:10px 0;font-size:13px;line-height:22px}
 .mse-details .mse-statline b{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums}
 .mse-details .mse-metric-label{font-size:12px;color:var(--dsw-alias-label-secondary);margin-bottom:5px}
@@ -878,6 +911,83 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
   const KIND_ZH = { reflect: zh.taskKindReflect, revise: zh.taskKindRevise, digest: zh.taskKindDigest,
     extract: zh.taskKindExtract }
 
+  function LearningOverview({ view, dict, openLessons }) {
+    const entries = view.entries ?? []
+    let injectedEntries = 0
+    let checkedEntries = 0
+    let injectedTotal = 0
+    let recurrenceTotal = 0
+    for (const entry of entries) {
+      if (entry.methodStats?.injected > 0) injectedEntries += 1
+      if (entry.methodStats?.checkPasses > 0) checkedEntries += 1
+      injectedTotal += entry.injected ?? 0
+      recurrenceTotal += entry.recurrences ?? 0
+    }
+    const meter = (label, count) => h('div', { key: label }, [
+      h('div', { key: 'label', className: 'mse-learning-meter-label' }, [
+        h('span', { key: 'text' }, label),
+        h('span', { key: 'value', className: 'mse-learning-value' }, `${count} / ${entries.length}`),
+      ]),
+      h('div', { key: 'bar', className: 'mse-learning-meter', role: 'meter', 'aria-label': label,
+        'aria-valuemin': 0, 'aria-valuemax': entries.length, 'aria-valuenow': count },
+      h('span', { style: { width: `${count / entries.length * 100}%` } })),
+    ])
+    const receipts = (view.recall ?? []).filter(receipt => receipt.offered.length > 0)
+    const counts = { verified: 0, failed: 0, unknown: 0, unsettled: 0, cancelled: 0 }
+    for (const receipt of receipts) {
+      const outcome = receipt.settled !== true ? 'unsettled'
+        : Object.hasOwn(counts, receipt.outcome) ? receipt.outcome : 'unknown'
+      counts[outcome] += 1
+    }
+    const outcomes = [
+      ['verified', dict.outcomeVerified],
+      ['failed', dict.outcomeFailed],
+      ['unknown', dict.outcomeUnknown],
+      ['unsettled', dict.learningUnsettled],
+      ['cancelled', dict.outcomeCancelled],
+    ]
+    const summary = (label, value) => h('li', { key: label }, [
+      label, ' ', h('span', { key: 'value', className: 'mse-learning-value' }, String(value)),
+    ])
+    return h('section', { className: 'mse-learning-overview' }, [
+      h('h2', { key: 'heading', className: 'mse-section-title' }, [
+        h('span', { key: 'title' }, dict.existingSection),
+        h(Button, { key: 'lessons', variant: 'ghost', size: 'sm', onClick: openLessons }, dict.goLessons),
+      ]),
+      entries.length === 0 ? h('p', { key: 'empty', className: 'mse-learning-scope' }, dict.learningNoEntries)
+        : h(React.Fragment, { key: 'evidence' }, [
+          h('p', { key: 'scope', className: 'mse-learning-scope' },
+            `${dict.learningCount.replace('{count}', String(entries.length))} · ${dict.learningWindow}`),
+          h('div', { key: 'meters', className: 'mse-learning-meters' }, [
+            meter(dict.learningInjected, injectedEntries),
+            meter(dict.learningChecked, checkedEntries),
+          ]),
+        ]),
+      entries.length === 0 ? null : h('ul', { key: 'totals', className: 'mse-learning-queue' }, [
+        summary(dict.existingInjected, injectedTotal),
+        summary(dict.existingRecurrences, recurrenceTotal),
+      ]),
+      h('ul', { key: 'queue', className: 'mse-learning-queue' }, [
+        summary(dict.learningPending, view.corrections?.pending ?? 0),
+        summary(dict.backlogDays, view.daily?.backlog?.length ?? 0),
+        summary(dict.learningInFlight, view.inFlight?.length ?? 0),
+      ]),
+      receipts.length === 0 ? h('p', { key: 'no-receipts', className: 'mse-learning-scope' }, dict.learningNoReceipts)
+        : disclosure('learning-receipts', dict.learningReceiptTitle,
+          h('div', { className: 'mse-learning-receipts' }, [
+            h('div', { key: 'bar', className: 'mse-learning-receipt-bar', 'aria-hidden': true },
+              outcomes.filter(([outcome]) => counts[outcome] > 0).map(([outcome]) =>
+                h('span', { key: outcome, 'data-outcome': outcome, style: { flexGrow: counts[outcome] } }))),
+            h('ul', { key: 'legend', className: 'mse-learning-legend' }, outcomes.map(([outcome, label]) =>
+              h('li', { key: outcome }, [
+                counts[outcome] > 0 ? h('span', { key: 'swatch', className: 'mse-learning-swatch',
+                  'data-outcome': outcome, 'aria-hidden': true }) : null,
+                label, h('span', { key: 'value', className: 'mse-learning-value' }, String(counts[outcome])),
+              ]))),
+          ]), { id: 'learning-receipts', meta: String(receipts.length) }),
+    ])
+  }
+
   function MsePanel(props) {
     const locale = typeof props.useLocale === 'function'
       ? props.useLocale(snapshot => snapshot.active) : props.locale
@@ -980,7 +1090,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     React.useEffect(() => {
       const node = tabsHost.current
       if (node === null || node === undefined) return undefined
-      const update = () => setCompactTabs(node.getBoundingClientRect().width < 340)
+      const minTabsWidth = locale === 'en' ? 440 : 376
+      const update = () => setCompactTabs(node.getBoundingClientRect().width < minTabsWidth)
       update()
       if (typeof ResizeObserver === 'function') {
         const observer = new ResizeObserver(update)
@@ -989,7 +1100,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       }
       window.addEventListener('resize', update)
       return () => window.removeEventListener('resize', update)
-    }, [])
+    }, [locale])
 
     React.useEffect(() => {
       const mine = generation.current + 1
@@ -1663,8 +1774,6 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const processedDays = view?.daily?.daysProcessed ?? []
     const sum = pick => usage?.byKind === undefined ? 0
       : Object.values(usage.byKind).reduce((total, bucket) => total + bucket[pick], 0)
-    const injectedTotal = entries.reduce((total, entry) => total + (entry.injected ?? 0), 0)
-    const recurrenceTotal = entries.reduce((total, entry) => total + (entry.recurrences ?? 0), 0)
     const workflow = view?.workflowChecks
     const workflowLabel = (zh, en) => locale === 'en' ? en : zh
     const workflowWeek = week => [
@@ -1698,7 +1807,97 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
                 : candidate.mode === 'approved' ? dict.adaptiveApproved : candidate.mode === 'trial'
                   ? workflowLabel('试用中', 'Trial') : dict.adaptiveObserving })),
       ], { id: 'workflow-checks' })
+    const improvementPanel = (() => {
+      const loop = view?.improvement
+      if (tab !== 'usage' || !loop) return null
+      const l = workflowLabel
+      const { proposal, receipts: r, digest: d, history, policy } = loop
+      const label = l('改进方式', 'Improvement mode')
+      const objectives = { digest_empty: 'Empty digest', digest_partial: 'Incomplete digest',
+        attribution: 'Ambiguous failure', safe_features: 'Missing permitted signals', receipt: 'Missing receipt' }
+      const actions = {
+        compact_retry: 'Keep the same facts and budget. Request a shorter digest once.',
+        replay_budget: 'Replay output limits offline and compare successful and incomplete digests.',
+        isolate_turn: 'Replay one failure with its delivered method version.',
+        replay_collision: 'Check that conflicting failures and versions remain unresolved.',
+        replay_allowlist: 'Replay permitted feature combinations offline.',
+        replay_refusal: 'Check rejected and missing features without relaxing admission.',
+        pair_receipt: 'Cross-check each receipt against its version and check result offline.',
+        replay_missing: 'Replay missing, cancelled and mismatched receipts offline.',
+      }
+      const verdict = {
+        committed: l('已提交', 'Committed'), digest_empty: l('无正文', 'Empty'),
+        digest_partial: l('未写完', 'Incomplete'), unknown: l('待核对', 'Unverified'),
+      }
+      const method = { initial: l('常规', 'Standard'), split: l('拆批', 'Split'), compact: l('精简重试', 'Short retry') }
+      const count = (name, n) => name + ' ' + n
+      const batch = loop.batchChoice
+      const batchAdvice = batch && {
+        ordinary: l('沿用整批，拆批依据不足。', 'Keep the full batch until there is more evidence.'),
+        trial: l('整批多次截断，尝试分两次提交。', 'Repeated cuts warrant a split trial.'),
+        mixed: l('上次仅一半成功，再观察一次。', 'Only one half succeeded. Check one more split.'),
+        confirmed: l('上次两半都成功，可继续拆批。', 'Both halves succeeded. Keep splitting.'),
+        watch: l('拆批仍有截断，等超过 32 条的普通日报成功后再试整批。', 'Splits still cut off. Wait for a successful regular digest above 32 items.'),
+        reconsider: l('超过 32 条的普通日报已成功，下次试一次整批。', 'A larger digest succeeded. Try one full batch.'),
+      }[batch.reason]
+      const waiting = loop.status === 'paused' ? l('已暂停改进，保留历史记录。', 'Improvements paused. History retained.')
+        : loop.status === 'blocked' ? l('方案有退步记录，等待复核。', 'Regression recorded. Awaiting review.')
+          : l('还没有足够证据提出新目标。', 'Waiting for evidence of a new gap.')
+      const summary = proposal ? l(proposal.title, objectives[proposal.target]) + ' · '
+        + count(l('历史记录', 'Recorded gaps'), proposal.gaps) : waiting
+      return h('section', { key: 'rsi', 'data-mse-improvement': loop.mode }, [
+        h('h2', { key: 'title', className: 'mse-section-title' }, l('自我改进', 'Self-improvement')),
+        h('div', { key: 'mode', className: 'mse-control-list' }, [
+          row('mode', label, l('暂停后保留普通学习，停止提案、自动精简重试和新拆批。',
+            'Pausing keeps regular learning on and stops proposals, short retries and new splits.'),
+          h(Picker, { label, testId: 'improvement-mode', value: settings?.improvementMode ?? loop.mode,
+            options: [{ id: 'adaptive', label: l('自适应', 'Adaptive') }, { id: 'fixed', label: l('固定策略', 'Fixed') },
+              { id: 'paused', label: l('暂停改进', 'Paused') }], disabled: !canEdit,
+            onChange: async value => { if (await mutateSettings({ improvementMode: value })) reloadStatus() } }),
+          { className: 'mse-settings-value-row' }),
+        ]),
+        saveState?.kind === 'error' ? h('p', { key: 'error', role: 'alert' }, dict.settingsSaveFailed) : null,
+        definition('objective', [
+          [l('当前目标', 'Current goal'), summary],
+          proposal && [l('建议做法', 'Proposal'), l(proposal.plan, actions[proposal.action])],
+          loop.status !== 'paused' && view.daily?.backlog?.length > 0 && waitLabels[view.daily?.waitReason]
+            && [l('上次等待', 'Last wait'), waitLabels[view.daily.waitReason]],
+          loop.limits?.deferred > 0 && [l('暂缓重试', 'Retries on hold'), count(l('连续两次未改善，已暂缓', 'Held after two failed retries'), loop.limits.deferred)],
+        ], { left: true }),
+        disclosure('evidence', l('判断依据与回执', 'Evidence and receipts'), [
+          definition('proof', [
+            [l('策略', 'Policy'), l(policy.reason, loop.mode === 'fixed' ? 'Fixed priority. History retained.'
+              : loop.mode === 'paused' ? 'Paused. History retained.' : policy.changed
+                ? 'Priorities use verified outcomes and measured costs.' : 'No verified adjustment yet.')],
+            ...(proposal && locale !== 'en' ? [['通过条件', proposal.check], ['反例', proposal.counterexample],
+              ['还需核对', proposal.nextEvidence]] : []),
+            batchAdvice && [l('日报拆批判断', 'Digest batch choice'), batchAdvice + ' ' +
+              l('最近路线的普通日报截断 ', 'Regular digests on the latest route cut off ') +
+              batch.failures + l(' 次，已提交 ', ', committed ') + batch.successes + l(' 次。', '.')],
+            [l('日报请求', 'Digests'), [count(l('已结算', 'Settled'), d.attempts), count(l('截断', 'Cut'), d.truncated),
+              count(l('无正文', 'Empty'), d.empty), count(l('拆批', 'Split'), d.split)].join(' · ')],
+            loop.limits && [l('历史截断', 'Truncations'), [
+              count(l('已用完次数', 'Exhausted'), loop.limits.exhausted),
+              count(l('用量未知', 'Unpriced'), loop.limits.unknown)].join(' · ')],
+            [l('原样重试', 'Identical retries'), count(l('提交', 'Committed'), d.repeatSuccess + ' / ' + d.repeats)],
+            [l('精简重试', 'Short retries'), count(l('核实提交', 'Verified'), d.recovered + ' / ' + d.retries)],
+            [l('日报用量', 'Digest usage'), d.cost.toLocaleString() + ' tokens · ' + count(l('用量未知', 'Unpriced'), d.unpriced)],
+            [l('注入回执', 'Receipts'), [count(l('已结算', 'Settled'), r.settled), count(l('进行中', 'Live'), r.running),
+              count(l('已排除', 'Excluded'), r.excluded), count(l('中断', 'Interrupted'), r.interrupted),
+              count(l('待核对', 'Missing'), r.missing), count(l('旧记录缺依据', 'No surviving facts'), r.historical)].join(' · ')],
+          ], { left: true }),
+          h('p', { key: 'scope', className: 'mse-hint' }, l('按最近保留的最多 256 条日报回执统计。提交仅代表写入成功，离线建议不会自动执行。',
+            'Up to 256 retained digest receipts. A commit confirms storage only. Offline proposals require a separate run.')),
+          history.length ? definition('history', history.map(item => [dateText(item.at),
+            [method[item.action], verdict[item.outcome], item.cost === null ? l('用量未知', 'Unpriced')
+              : item.cost.toLocaleString() + ' tokens'].join(' · ')]), { left: true }) : null,
+        ], { id: 'improvement-evidence' }),
+      ])
+    })()
     const usagePanel = tab === 'usage' && view !== null ? h(React.Fragment, { key: 'usage' }, [
+      view.storage?.available === false ? null : h(LearningOverview, { key: 'learning', view, dict,
+        openLessons: () => setTab('lessons') }),
+      improvementPanel,
       preflightSummary,
       h('h2', { key: 'sec', className: 'mse-section-title' }, dict.correctionsSection),
       corrections === null ? null : h('div', { key: 'm', className: 'mse-metrics' }, [
@@ -1760,14 +1959,6 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
                 h('p', { key: 'h', className: 'mse-hint' },
                   `${reasonLabels[item.reason] ?? item.reason ?? ''} · ${dateText(item.at)}`),
               ]))), { id: 'recent-revisions' }),
-      h('h2', { key: 'sec1', className: 'mse-section-title' }, [
-        h('span', { key: 't' }, dict.existingSection),
-        h(Button, { key: 'b', variant: 'ghost', size: 'sm', onClick: () => setTab('lessons') }, dict.goLessons),
-      ]),
-      h('div', { key: 'ex', className: 'mse-metrics mse-metrics-2' }, [
-        metric(dict.existingCount, String(entries.length)),
-        metric(`${dict.existingInjected}／${dict.existingRecurrences}`, `${injectedTotal}／${recurrenceTotal}`),
-      ]),
       h('h2', { key: 'sec2', className: 'mse-section-title' }, dict.dailyState),
       h('div', { key: 'daily', className: 'mse-metrics mse-metrics-2' }, [
         metric(dict.lastDoneDay, view.daily?.lastDoneDay ?? '—'),

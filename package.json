@@ -1,6 +1,6 @@
 {
   "name": "@missher/dsh-mse-learning",
-  "version": "1.6.8",
+  "version": "2.0.0",
   "description": "Native DSH learning from corrections and concrete failures, with adaptive recall evidence and activity history.",
   "type": "module",
   "private": true,
@@ -30,6 +30,8 @@
     "rebuild/config.mjs",
     "rebuild/dsh.mjs",
     "rebuild/engine.mjs",
+    "rebuild/self-improve.mjs",
+    "rebuild/improvement-evidence.mjs",
     "rebuild/evolution.mjs",
     "rebuild/llm.mjs",
     "rebuild/memory.mjs",

@@ -7,7 +7,7 @@
 <p>让长期纠正和失败经验，在后续相关任务中派上用场。</p>
 
 <p>
-  <a href="https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v1.5.3"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-1.5.3-4D6BFE?style=flat-square" alt="版本: 1.5.3"></a>
+  <a href="https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-2.0.0-4D6BFE?style=flat-square" alt="版本: 2.0.0"></a>
   <a href="https://github.com/Missher12/Missher-MSE-Learning"><img src="https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E4%B8%AD%E6%96%87-4D6BFE?style=flat-square" alt="文档: 中文"></a>
   <a href="https://github.com/Missher12/Missher-MSE-Learning/blob/main/LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-6B7280?style=flat-square" alt="许可: MIT"></a>
 </p>
@@ -19,7 +19,7 @@
 ---
 
 <!-- current-source -->
-当前源码：**1.5.3** · [分支 `main`](https://github.com/Missher12/Missher-MSE-Learning/tree/main) · [安装包与验收](https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v1.5.3)。
+**2.0.0** · [分支 `main`](https://github.com/Missher12/Missher-MSE-Learning/tree/main) · [下载安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.0/missher-dsh-mse-learning-2.0.0.tgz) · [发布说明](https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v2.0.0)
 <!-- /current-source -->
 
 ## 功能一览
@@ -30,6 +30,7 @@
 | **失败复盘** | 从独立的同类失败中整理原因假设、修复步骤与检查办法。 |
 | **按需召回** | 在相关任务中带回有限的方法和警示，控制上下文体积。 |
 | **版本与状态** | 查看候选缺少的证据、经验修订与等待原因。 |
+| **自我改进** | 在「学习状态」查看拆批判断、回执和改进依据，可切换策略或暂停。 |
 | **活动统计** | 按每日、每周与累计查看新增经验，导入记录单列。 |
 
 ## 快速开始
@@ -136,6 +137,6 @@ MSE 侧重纠正与经验；[Memory Native](https://github.com/Missher12/Missher
 
 ## 详细文档
 
-[项目原说明](../README.md) · [发布说明](../PUBLICATION.md) · [验证记录](../VALIDATION.md) · [采集与学习边界](../docs/AUTONOMY_0.15.0.md) · [许可证](../LICENSE)
+[项目说明](../README.md) · [自我改进](../docs/RSI-TRIAL.md) · [发布说明](../PUBLICATION.md) · [验证记录](../VALIDATION.md) · [采集与学习边界](../docs/AUTONOMY_0.15.0.md) · [许可证](../LICENSE)
 
 原有功能细节、配置、截图与验证记录保留在上述文档中，历史结论按其注明的版本理解。

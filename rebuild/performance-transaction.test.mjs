@@ -64,7 +64,10 @@ function trackStore(engine) {
   store.read = (...args) => { reads += 1; return read(...args) }
   const readLight = store.readLight.bind(store)
   store.readLight = (...args) => { reads += 1; return readLight(...args) }
-  return { snapshot: () => ({ transactions, reads, commits }) }
+  let validations = 0
+  const validate = store.assertReadable.bind(store)
+  store.assertReadable = (...args) => { validations++; return validate(...args) }
+  return { snapshot: () => ({ transactions, reads, commits, validations }) }
 }
 
 function adapterFixture(t) {
@@ -230,7 +233,9 @@ test('real step1 uses the batched facts-route write and step2 exits before store
 
   assert.equal(firstCounts.transactions, 2)
   assert.equal(firstCounts.commits, 2)
-  assert.equal(firstCounts.reads, 2)
+  // Since 1.6.9 the route write and probe preparation share a snapshot.
+  assert.equal(firstCounts.validations, 1, 'pre-step must retain one complete integrity check')
+  assert.equal(firstCounts.reads, 0, 'no second, writable catalogue copy on pre-step')
   assert.equal(doc.turnFacts.length, 1)
   assert.equal(doc.routes.length, 1)
   assert.ok(doc.receipts.length > 0)

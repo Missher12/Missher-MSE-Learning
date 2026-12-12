@@ -13,6 +13,7 @@ import { MAX_RECALL_TOKEN_BUDGET, MIN_RECALL_TOKEN_BUDGET } from './recall-budge
 export const SETTINGS_DEFAULTS = Object.freeze({
   enabled: true,
   reflectionEnabled: true,
+  improvementMode: 'adaptive',
   modelProvider: '',
   modelId: '',
   reasoningEffort: '',
@@ -25,6 +26,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
 export const Config = z.object({
   enabled: z.boolean().default(SETTINGS_DEFAULTS.enabled).volatile(),
   /** 原 bundle 的后台复盘开关：false 时复盘/修订/每日总结都不发起模型调用，也容许旧配置直接加载。 */
+  improvementMode: z.union([z.const('adaptive'), z.const('fixed'), z.const('paused')])
+    .default(SETTINGS_DEFAULTS.improvementMode).volatile(),
   reflectionEnabled: z.boolean().default(SETTINGS_DEFAULTS.reflectionEnabled).volatile(),
   /** 后台复盘/修订/日总结使用的模型路由：显式 provider + model，留空 = 不做任何模型调用。 */
   modelProvider: z.string().max(128).default('').volatile(),

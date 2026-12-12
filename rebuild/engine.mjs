@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 /**
  * mse-rebuild engine — one direct chain, no old-core state machines.
  *
@@ -35,7 +36,7 @@ import { MemoryStore, importOldLessons, entryIdFor, digestOf, memoryOf, ROLLBACK
   boundedUnits, upgradeDocFormat, noCommit, RECALL_STRATEGY_LIMIT, ADAPTIVE_RECALL_POLICY_LIMIT,
   ADAPTIVE_RECALL_PROBE_LIMIT, ADAPTIVE_RECALL_DECISION_LIMIT, MID_TURN_RECEIPT_LIMIT,
   requestForDoc, requestSummaryForDoc, latestRequestForMaterialDoc, requestSummariesForDoc,
-  hasInFlightRequests, inFlightRequestRows }
+  hasInFlightRequests, inFlightRequestRows, hasBackgroundWorkInputs }
   from './memory.mjs'
 import { isMemoryStorageError } from './storage.mjs'
 import { v6DocumentFits, v6StrategyHistoryKey } from './storage-v6.mjs'
@@ -63,6 +64,7 @@ import { developmentCheckMatchesVerification, developmentCheckIdForCommand, pyth
 import { replayAdaptivePolicy } from './adaptive-replay.mjs'
 import { selectRound } from './adaptive-selection.mjs'
 import { localDayKey } from './time.mjs'
+import { batchExperience, chooseDigestBatch, digestEvidence, improvementView, splitAttempt, strategies, distinguishFailures } from './improvement-evidence.mjs'
 import { projectActivity } from './activity.mjs'
 
 export const DEFAULT_CONTEXT_BYTES = 768
@@ -219,12 +221,13 @@ const adaptiveEntryVisible = (entry, projectScope, environment) => entry.visibil
   || (entry.originScope === projectScope && entry.originEnvironment === environment)
 function matchingCurrentMethods(doc, { problemId, signature, projectScope, environment, now,
   allowGuardedVersions = [] }) {
-  return doc.entries.filter(entry => entry.type === 'lesson' && entry.status !== 'retired'
+  const matches = doc.entries.filter(entry => entry.type === 'lesson' && entry.status !== 'retired'
     && entry.lesson !== null && entry.lesson !== undefined
     && adaptiveEntryVisible(entry, projectScope, environment)
     && (!methodNeedsGuard(entry, now) || allowGuardedVersions.some(allowed =>
       allowed.id === entry.id && allowed.version === entry.version))
     && (entry.lesson.problemId === problemId || entry.problemSignature === signature))
+  return distinguishFailures(matches, problemId, signature)
 }
 function adaptiveMethodVersion(doc, entryId, version) {
   const resolved = resolveMethodVersion(doc, entryId, version)
@@ -1876,6 +1879,8 @@ export class RebuildEngine {
     this.routeId = null
     // Runtime-only collection audit (never persisted, never contains paths or content).
     this.collectionSkips = new Map()
+    this.improvementMode = 'adaptive'
+    this.receiptSignals = new Map()
     // null = the host registry has not been read (unknown); NEVER fake a 0.
     this.workspaceCount = null
     // Thin HOST-supplied source permission (workspace attribution). null = engine-direct use.
@@ -1987,7 +1992,7 @@ export class RebuildEngine {
   pendingCorrectionRouteSources(skipSessionIds = []) {
     if (this.route !== null) return []
     const skipped = new Set(skipSessionIds)
-    const doc = this.store.read()
+    const doc = this.store.readScheduleInputs()
     const missing = doc.corrections.filter(row => row.status === 'pending' && row.ticket === null
       && (row.sourceRoute === undefined || row.sourceRoute === null)
       && !doc.routes.some(route => route.sessionId === row.sessionId)
@@ -2048,13 +2053,12 @@ export class RebuildEngine {
     return { ok: true }
   }
 
-  #effectiveRoute() {
+  #effectiveRoute(routes) {
     if (this.route !== null) return this.route
-    const doc = this.store.read()
-    const latest = [...doc.routes].sort((a, b) => a.at - b.at).pop()
+    const latest = [...(routes ?? this.store.readScheduleInputs().routes)].sort((a, b) => a.at - b.at).pop()
     return latest === undefined ? null : latest.route
   }
-  hasRoute() { return this.#effectiveRoute() !== null }
+  hasRoute(routes) { return this.#effectiveRoute(routes) !== null }
 
   #effectiveSource() {
     if (this.route !== null) return { sessionId: null }
@@ -2099,7 +2103,7 @@ export class RebuildEngine {
       marked = sourceFail + materialFail
       if (sourceFail > 0) this.noteCollectionSkip('source_unverified', sourceFail)
       if (materialFail > 0) this.noteCollectionSkip('material_unverified', materialFail)
-      return marked > 0
+      return marked > 0 ? true : ROLLBACK
     })
     return marked
   }
@@ -2201,12 +2205,18 @@ export class RebuildEngine {
   }
 
   /** A REAL next step for the panel: what the record is actually waiting for (no fake dash). */
-  #nextStepOf(doc, request) {
+  #nextStepOf(doc, request, evidence, mode) {
     if (request.settled !== true) return 'in_flight'
     const gate = doc.materials.find(material => material.key === request.material)
     if (gate?.unknownCost === true) return 'unknown_cost_hold'
     if (['truncated', 'output_too_large', 'needs_compaction'].includes(request.terminal)) {
-      if (gate?.autoRetryAllowed === true) return 'retry_pending'
+      if (gate?.autoRetryAllowed === true) {
+        if (request.kind === 'digest' && !gate.manualAllowed) {
+          if (mode === 'paused') return 'retry_paused'
+          if (mode === 'adaptive' && evidence.holds(request)) return 'retry_low_yield'
+        }
+        return 'retry_pending'
+      }
       if ((gate?.attempts ?? 0) >= 2) return 'exhausted_needs_evidence'
     }
     return null
@@ -2281,6 +2291,15 @@ export class RebuildEngine {
     this.workspaceCount = workspaceCount
   }
 
+  // Session-only hints help distinguish live turns from history. Do not persist
+  // attribution refusals as new facts, or infer success after a host restart.
+  receiptSignal(sessionId, turnId, signal) {
+    if (!['running', 'excluded', 'interrupted'].includes(signal)) return
+    const id = turnKeyOf(sessionId, turnId)
+    this.receiptSignals.set(id, signal)
+    if (this.receiptSignals.size > 256) this.receiptSignals.delete(this.receiptSignals.keys().next().value)
+  }
+
   statusView() {
     let doc
     try { doc = this.store.readLight() }
@@ -2299,6 +2318,9 @@ export class RebuildEngine {
     }
     const entriesById = new Map(doc.entries.map(entry => [entry.id, entry]))
     const facts = new Map(doc.turnFacts.map(fact => [fact.turnKey, fact]))
+    const requests = requestSummariesForDoc(doc)
+    const evidence = digestEvidence(requests)
+    const mode = this.#blockedNow(doc) ? 'paused' : this.improvementMode
     const histories = new Map()
     for (const row of doc.methodHistory) {
       if (!histories.has(row.entryId)) histories.set(row.entryId, [])
@@ -2306,6 +2328,9 @@ export class RebuildEngine {
     }
     return {
       activity: projectActivity(doc.entries, now),
+      improvement: improvementView({ requests, decisions: doc.recallStrategy.adaptive.decisions,
+        receipts: doc.receipts, facts, live: this.receiptSignals, now,
+        mode, evidence, gates: doc.materials, load: ticket => requestForDoc(doc, ticket) }),
       storage: { available: true, reason: this.store.lastCommitDurability === 'unconfirmed'
         ? 'durability_unconfirmed' : null },
       entries: doc.entries.filter(entry => entry.status !== 'retired').map(entry => ({
@@ -2345,7 +2370,7 @@ export class RebuildEngine {
       // proof identities stay private in the store and never enter the status surface.
       recallStrategy: recallStrategyStatusView(doc, this.#adaptiveSourceGuard()),
       workflowChecks: workflowChecksView(doc.workflowChecks, now, this.#adaptiveSourceGuard()),
-      tasks: requestSummariesForDoc(doc).slice(-20).reverse().map(row => ({
+      tasks: requests.slice(-20).reverse().map(row => ({
         ticket: row.ticket, kind: row.kind, at: row.at, settled: row.settled,
         terminal: row.terminal ?? null, dispatchedAt: row.dispatchedAt ?? null,
         usageTotal: row.usage?.known === true ? row.usage.total ?? null : null,
@@ -2355,7 +2380,7 @@ export class RebuildEngine {
         finishKind: typeof row.finishKind === 'string' ? row.finishKind : null,
         verdictFields: Array.isArray(row.verdictFields) ? [...row.verdictFields] : null,
         verdictCode: typeof row.verdictCode === 'string' ? row.verdictCode : null,
-        nextStep: this.#nextStepOf(doc, row),
+        nextStep: this.#nextStepOf(doc, row, evidence, mode),
       })),
       daily: { lastDoneDay: doc.digest.lastDoneDay, lastRunAt: doc.digest.lastRunAt,
         waitReason: doc.digest.waitReason, backlog: [...doc.digest.backlog],
@@ -2365,11 +2390,10 @@ export class RebuildEngine {
           partial: row.status === 'partial',
           excluded: (row.excludedKeys ?? []).length + (row.unprovenKeys ?? []).length,
           rejectedActions: [...(row.rejectedActions ?? [])] })) },
-      inFlight: requestSummariesForDoc(doc, row => !row.settled).map(row => ({ kind: row.kind, at: row.at })),
+      inFlight: requests.filter(row => !row.settled).map(row => ({ kind: row.kind, at: row.at })),
       usageAudit: (() => {
         const window24 = Date.now() - 24 * 60 * 60 * 1000
-        const allRequests = requestSummariesForDoc(doc)
-        const rows = allRequests.filter(row => row.at >= window24)
+        const rows = requests.filter(row => row.at >= window24)
         const byKind = {}
         for (const row of rows) {
           const bucket = byKind[row.kind] ??= { calls: 0, knownTokens: 0, unknownCost: 0 }
@@ -2377,8 +2401,8 @@ export class RebuildEngine {
           if (row.usage?.known === true) bucket.knownTokens += row.usage.total ?? 0
           else if (row.settled) bucket.unknownCost += 1
         }
-        return { since: '24h', byKind, settled: allRequests.filter(r => r.settled).length,
-          total: allRequests.length }
+        return { since: '24h', byKind, settled: requests.filter(r => r.settled).length,
+          total: requests.length }
       })(),
       unknownCostHeld: doc.materials.filter(row => row.unknownCost).map(row => row.key.slice(0, 12)),
       // WHY collection is being skipped right now — readable reasons and counts only, never
@@ -2403,7 +2427,7 @@ export class RebuildEngine {
           reason: entry.superseded?.reason ?? (entry.status === 'retired' ? 'retired' : null),
           at: entry.superseded?.at ?? entry.updatedAt,
         })),
-      paused: doc.controls.userPaused === true, hasRoute: this.#effectiveRoute() !== null,
+      paused: doc.controls.userPaused === true, hasRoute: this.#effectiveRoute(doc.routes) !== null,
       corrections: {
         pending: doc.corrections.filter(row => row.status === 'pending').length,
         dispatched: doc.corrections.filter(row => row.status === 'dispatched').length,
@@ -2426,7 +2450,11 @@ export class RebuildEngine {
   }
 
   #setWait(reason) {
-    return this.store.transaction(doc => { doc.digest.waitReason = reason; return true })
+    return this.store.transaction(doc => {
+      if (doc.digest.waitReason === reason) return ROLLBACK
+      doc.digest.waitReason = reason
+      return true
+    })
   }
 
   importOld(sourceText, batch) {
@@ -2465,20 +2493,21 @@ export class RebuildEngine {
   }
 
   // ── turn facts (every REAL turn, injected or not) ──────────────────────────────────────────
-  recordTurnFacts({ sessionId, turnId, taskSummary, diagnostic = null }) {
+  recordTurnFacts({ sessionId, turnId, taskSummary, diagnostic = null, previous = null }) {
     const update = this.#turnFactUpdate({ sessionId, turnId, taskSummary, diagnostic })
-    return this.store.transaction(doc => this.#recordTurnFactsInDoc(doc, update))
+    return this.store.transactionTurnFacts(doc => this.#recordTurnFactsInDoc(doc, update, previous),
+      { sessionId, turnKey: update.turnKey, recover: typeof previous === 'function' })
   }
 
   /** The step-1 host audit row and observed route share one durable snapshot. */
-  recordTurnFactsAndRoute({ sessionId, turnId, taskSummary, diagnostic = null, route }) {
+  recordTurnFactsAndRoute({ sessionId, turnId, taskSummary, diagnostic = null, route, previous = null }) {
     const update = this.#turnFactUpdate({ sessionId, turnId, taskSummary, diagnostic })
     const observed = route === undefined ? null : observedRouteFor(sessionId, route)
-    return this.store.transaction(doc => ({
-      facts: this.#recordTurnFactsInDoc(doc, update),
+    return this.store.transactionTurnFacts(doc => ({
+      facts: this.#recordTurnFactsInDoc(doc, update, previous),
       route: route === undefined ? null : observed === null
         ? { ok: false, code: 'invalid_route_observation' } : this.#observeRouteInDoc(doc, observed),
-    }))
+    }), { sessionId, turnKey: update.turnKey, recover: typeof previous === 'function' })
   }
 
   #turnFactUpdate({ sessionId, turnId, taskSummary, diagnostic }) {
@@ -2489,7 +2518,25 @@ export class RebuildEngine {
       summary: safeBrief(taskSummary ?? ''), clean }
   }
 
-  #recordTurnFactsInDoc(doc, { sessionId, turnKey, summary, clean }) {
+  #recordTurnFactsInDoc(doc, { sessionId, turnKey, summary, clean }, previous) {
+    // Piggy-back recovery on the next admitted turn's existing transaction. The
+    // session reader is lazy, so no history scan occurs on the normal path.
+    if (typeof previous === 'function' && !this.#blockedNow(doc)
+      && doc.turnFacts.some(f => f.sessionId === sessionId && f.turnKey !== turnKey && f.outcome === null)
+      && this.#sourceOk(sessionId)) {
+      const prior = previous()
+      if (prior && ['cancelled','unknown'].includes(prior.outcome)) {
+        const key = turnKeyOf(sessionId, prior.turnId)
+        const fact = doc.turnFacts.find(f => f.sessionId === sessionId && f.turnKey === key)
+        const receipt = doc.receipts.find(r => r.id === key && r.turnKey === key)
+        if (fact?.outcome === null && receipt?.settled === false && key !== turnKey
+          && this.receiptSignals.get(key) !== 'excluded') {
+          const brief = '已核对原生回合结束事件，未补记检查成绩'
+          this.#settleInDoc(doc, key, sessionId, prior.outcome, brief,
+            digestOf({ turnKey: key, outcome: prior.outcome, brief }), null)
+        }
+      }
+    }
     const existing = this.#fact(doc, turnKey, sessionId)
     if (existing.taskSummary === '' && summary !== '') existing.taskSummary = summary
     // MSE22: the SAME-TURN forward diagnostic is written ONCE (first settlement wins), bounded
@@ -3062,7 +3109,7 @@ export class RebuildEngine {
       || !['node-test-runner-spec-v1', 'typescript-noemit-v1', 'pytest-summary-v1',
         'python-json-loader-v1', 'python-receipt-contract-v1'].includes(observedCheck)) return []
     const turnKey = turnKeyOf(sessionId, turnId)
-    const doc = this.store.read()
+    const doc = this.store.readTurnOffers(turnKey)
     const receipt = doc.receipts.find(row => row.turnKey === turnKey)
     const midTurnReceipts = midTurnReceiptsForCall(doc, turnKey, callSeq)
     const offers = [...(receipt?.offered ?? []), ...midTurnReceipts.flatMap(row => row.offered)]
@@ -3474,72 +3521,75 @@ export class RebuildEngine {
     const brief = safeBrief(typeof evidence === 'string' ? evidence : JSON.stringify(evidence ?? ''))
     const evidenceHash = digestOf({ outcome, brief, at: this.now() })
     try {
-      return this.store.transaction(doc => {
-        const fact = this.#fact(doc, turnKey, sessionId)
-        if (fact.outcome === null) {
-          fact.outcome = outcome
-          fact.evidenceBrief = brief
-          fact.evidenceHash = evidenceHash
-          // DAILY21: the day boundary uses the SETTLEMENT time — a turn that started before a
-          // digest boundary but settled after it is a late fact, not a silently finished one.
-          fact.settledAt = this.now()
-        }
-        const strategyOutcome = fact.outcome === outcome ? fact.outcome : null
-        const receipt = doc.receipts.find(row => row.id === turnKey)
-        const midTurnReceipts = doc.midTurnReceipts.filter(row => row.turnKey === turnKey)
-        const allowStrategy = !this.#blockedNow(doc)
-        const reconfirmMatched = row => matchedMethodStillAdmitted(doc, row, { turnKey, sessionId,
-          sourceAdmit: id => this.#sourceOk(id), materialAdmit: text => this.#materialOk(text, null) })
-        if (strategyOutcome === 'cancelled') {
-          const feedbackRows = [...(receipt?.methodFeedback ?? []),
-            ...midTurnReceipts.flatMap(row => row.methodFeedback ?? [])]
-          for (const row of feedbackRows.filter(item => item.kind === 'recurrence' && item.voided !== true)) {
-            const target = resolveMethodVersion(doc, row.entryId, row.version)
-            if (target === null) continue
-            const current = doc.entries.find(entry => entry.id === row.entryId)
-            if (target.kind === 'current') {
-              const window = ensureMethodStats(current, this.now())
-              window.recurrences = Math.max(0, window.recurrences - 1)
-              current.recurrences = Math.max(0, current.recurrences - 1)
-              if (current.status === 'needs_revision' && window.recurrences === 0
-                && window.checkFails === 0 && current.evidenceHash === null) current.status = 'pending'
-              current.updatedAt = this.now()
-            } else {
-              const stats = target.record.stats
-              if (stats !== null && stats !== undefined) {
-                stats.recurrences = Math.max(0, stats.recurrences - 1)
-              }
-              if (current !== undefined) current.recurrences = Math.max(0, current.recurrences - 1)
-            }
-            // Keep the proof but void it so replay and later cancellation cannot charge twice.
-            row.voided = true
-          }
-        }
-        if (receipt === undefined) {
-          settleRecallStrategy(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt, midTurnReceipts,
-            allowStrategy, reconfirmMatched })
-          settleAdaptiveRecall(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt,
-            allowStrategy, sourceAdmit: this.#adaptiveSourceGuard(),
-            materialAdmit: text => this.#materialOk(text, null), now: this.now() })
-          return { ok: true, settledFact: true }
-        }
-        if (receipt.settled === true) return { ok: true, duplicate: true }
-        receipt.settled = true
-        receipt.outcome = outcome
-        receipt.evidenceHash = evidenceHash
-        receipt.source = hex64(routeId ?? '') ? { routeId } : null
-        settleRecallStrategy(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt, midTurnReceipts,
-          allowStrategy, reconfirmMatched })
-        settleAdaptiveRecall(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt,
-          allowStrategy, sourceAdmit: this.#adaptiveSourceGuard(),
-          materialAdmit: text => this.#materialOk(text, null), now: this.now() })
-        return { ok: true, settled: true }
-      })
+      return this.store.transaction(doc =>
+        this.#settleInDoc(doc, turnKey, sessionId, outcome, brief, evidenceHash, routeId))
     } catch (error) {
       if (!storageFailure(error)) throw error
       this.noteCollectionSkip('recall_state_unavailable')
       return { ok: false, reason: 'recall_state_unavailable' }
     }
+  }
+
+  #settleInDoc(doc, turnKey, sessionId, outcome, brief, evidenceHash, routeId) {
+    const fact = this.#fact(doc, turnKey, sessionId)
+    if (fact.outcome === null) {
+      fact.outcome = outcome
+      fact.evidenceBrief = brief
+      fact.evidenceHash = evidenceHash
+      // DAILY21: the day boundary uses the SETTLEMENT time — a turn that started before a
+      // digest boundary but settled after it is a late fact, not a silently finished one.
+      fact.settledAt = this.now()
+    }
+    const strategyOutcome = fact.outcome === outcome ? fact.outcome : null
+    const receipt = doc.receipts.find(row => row.id === turnKey)
+    const midTurnReceipts = doc.midTurnReceipts.filter(row => row.turnKey === turnKey)
+    const allowStrategy = !this.#blockedNow(doc)
+    const reconfirmMatched = row => matchedMethodStillAdmitted(doc, row, { turnKey, sessionId,
+      sourceAdmit: id => this.#sourceOk(id), materialAdmit: text => this.#materialOk(text, null) })
+    if (strategyOutcome === 'cancelled') {
+      const feedbackRows = [...(receipt?.methodFeedback ?? []),
+        ...midTurnReceipts.flatMap(row => row.methodFeedback ?? [])]
+      for (const row of feedbackRows.filter(item => item.kind === 'recurrence' && item.voided !== true)) {
+        const target = resolveMethodVersion(doc, row.entryId, row.version)
+        if (target === null) continue
+        const current = doc.entries.find(entry => entry.id === row.entryId)
+        if (target.kind === 'current') {
+          const window = ensureMethodStats(current, this.now())
+          window.recurrences = Math.max(0, window.recurrences - 1)
+          current.recurrences = Math.max(0, current.recurrences - 1)
+          if (current.status === 'needs_revision' && window.recurrences === 0
+            && window.checkFails === 0 && current.evidenceHash === null) current.status = 'pending'
+          current.updatedAt = this.now()
+        } else {
+          const stats = target.record.stats
+          if (stats !== null && stats !== undefined) {
+            stats.recurrences = Math.max(0, stats.recurrences - 1)
+          }
+          if (current !== undefined) current.recurrences = Math.max(0, current.recurrences - 1)
+        }
+        // Keep the proof but void it so replay and later cancellation cannot charge twice.
+        row.voided = true
+      }
+    }
+    if (receipt === undefined) {
+      settleRecallStrategy(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt, midTurnReceipts,
+        allowStrategy, reconfirmMatched })
+      settleAdaptiveRecall(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt,
+        allowStrategy, sourceAdmit: this.#adaptiveSourceGuard(),
+        materialAdmit: text => this.#materialOk(text, null), now: this.now() })
+      return { ok: true, settledFact: true }
+    }
+    if (receipt.settled === true) return { ok: true, duplicate: true }
+    receipt.settled = true
+    receipt.outcome = outcome
+    receipt.evidenceHash = evidenceHash
+    receipt.source = hex64(routeId ?? '') ? { routeId } : null
+    settleRecallStrategy(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt, midTurnReceipts,
+      allowStrategy, reconfirmMatched })
+    settleAdaptiveRecall(doc, { turnKey, sessionId, outcome: strategyOutcome, receipt,
+      allowStrategy, sourceAdmit: this.#adaptiveSourceGuard(),
+      materialAdmit: text => this.#materialOk(text, null), now: this.now() })
+    return { ok: true, settled: true }
   }
 
   // ── reflection & revision (single slot, frozen facts, attempt gate) ────────────────────────
@@ -3622,7 +3672,7 @@ export class RebuildEngine {
       dispatchedAt: null, settled: false, terminal: null, usage: null,
       maxTokens: plan.maxTokens ?? 2048, evidenceIds: plan.evidenceIds ?? [],
       tokenHashes: plan.tokenHashes ?? [], parentVersion: plan.parentVersion ?? null,
-      routeId: digestOf(route), material, retryOf: gate.retryOf,
+      routeId: digestOf(route), material, retryOf: plan.retryTicket ?? gate.retryOf,
       methodFingerprint: plan.methodFingerprint ?? null,
       digestFacts: plan.kind === 'digest' ? plan.facts.map(fact => ({ at: fact.at, kind: fact.kind })) : null,
       digestThrough: plan.kind === 'digest' ? plan.through : null,
@@ -3779,8 +3829,12 @@ export class RebuildEngine {
     return 'revision_already_attempted'
   }
 
-  pendingWork() {
-    const doc = this.store.readLight()
+  pendingWork({ sweepUnverified = false, onBlocked } = {}) {
+    // The host's sweep used to open a full transaction even with no pending correction.
+    // Keep the same full validation and repeat the source check under lock when updating a row.
+    let doc = sweepUnverified ? this.store.read() : this.store.readLight()
+    if (sweepUnverified && doc.corrections.some(row => row.status === 'pending')
+      && this.sweepUnverifiedSources() > 0) doc = this.store.readLight()
     const loop = memoryOf(doc)
     // One readable reason for why THIS pass starts nothing — across reflections and revisions,
     // not only the candidate queue. A swallowed catch must never be the only "signal".
@@ -4052,12 +4106,15 @@ export class RebuildEngine {
       return plan
     }
     // The reason the queue is waiting stays visible on the status face — readable, not silent.
-    if (blocked !== null) this.#setWait(blocked)
+    if (blocked !== null) {
+      if (typeof onBlocked === 'function') onBlocked(blocked, doc.digest.waitReason)
+      else if (blocked !== doc.digest.waitReason) this.#setWait(blocked)
+    }
     return null
   }
 
-  beginWork() {
-    const plan = this.pendingWork()
+  beginWork(options) {
+    const plan = this.pendingWork(options)
     if (plan === null) return null
     let prepared = null
     let refusal = null
@@ -4098,6 +4155,7 @@ export class RebuildEngine {
         row.ticket = prepared.ticket
         row.updatedAt = this.now()
       }
+      doc.digest.waitReason = null
       return true
       })
     } catch (error) {
@@ -4108,7 +4166,6 @@ export class RebuildEngine {
       if (refusal !== null) this.#setWait(refusal)
       return null
     }
-    this.#setWait(null)
     return { ...prepared, kind: plan.kind, entryId: plan.entryId, problemId: plan.problemId }
   }
 
@@ -4192,7 +4249,7 @@ export class RebuildEngine {
           // attempt they arm exactly ONE compact retry (same material identity — never a new
           // hash); unknown cost never arms anything.
           if (['truncated', 'output_too_large', 'needs_compaction'].includes(terminal)
-            && recordUsage !== null && recordUsage.known === true && gate.attempts < 2) {
+            && recordUsage !== null && recordUsage.known === true && gate.attempts < 2 && !splitAttempt(row)) {
             gate.autoRetryAllowed = true
           }
         }
@@ -4538,7 +4595,7 @@ export class RebuildEngine {
         gate.terminal = row.terminal
         gate.updatedAt = this.now()
         if (!measured) gate.unknownCost = true
-        if (measured && ['truncated', 'output_too_large'].includes(row.terminal) && gate.attempts < 2) {
+        if (measured && ['truncated', 'output_too_large'].includes(row.terminal) && gate.attempts < 2 && !splitAttempt(row)) {
           gate.autoRetryAllowed = true // known truncation: exactly ONE automatic retry, no more
         }
       }
@@ -4562,10 +4619,13 @@ export class RebuildEngine {
   /** The digest dedupes by its OWN per-day processing boundary; late facts re-open that day for
    *  ONE further pass, and turn settlement never depends on any of this. */
   reviewDayPlan(day = localDay(this.now())) {
-    const doc = this.store.readLight()
-    if (this.paused || this.settingsEnabled !== true) return { run: false, reason: 'paused' }
+    return this.#reviewDayPlan(this.store.readLight(), day)
+  }
+
+  #reviewDayPlan(doc, day, cache = {}) {
+    if (doc.controls.userPaused === true || this.settingsEnabled !== true) return { run: false, reason: 'paused' }
     if (this.busy) return { run: false, reason: 'busy' }
-    if (this.#effectiveRoute() === null) return { run: false, reason: 'no_route' }
+    if (this.#effectiveRoute(doc.routes) === null) return { run: false, reason: 'no_route' }
     const processed = doc.digest.days.find(row => row.day === day)
     // The ledger has THREE distinct accounts (MSE21-FIX1):
     //  · factKeys      — identities really summarized (permanent)
@@ -4628,7 +4688,20 @@ export class RebuildEngine {
     // ONE request carries at most DIGEST_BATCH facts and never exceeds the remaining identity
     // slots in this day's permanent ledger. The remaining facts stay pending for the next plan.
     const factSlots = Math.max(0, DIGEST_LEDGER - summarized.size)
-    const batch = included.slice(0, Math.min(DIGEST_BATCH, factSlots))
+    const requests = cache.requests ??= requestSummariesForDoc(doc, row => row.kind === 'digest')
+    const selected = chooseDigestBatch({ facts: included, day, requests, gates: doc.materials,
+      load: ticket => requestForDoc(doc, ticket), mode: this.improvementMode, maxTokens: DIGEST_MAX_TOKENS,
+      getEvidence: () => cache.evidence ??= digestEvidence(requests),
+      routeForBatch: group => {
+        if (this.route) return digestOf(this.route)
+        for (const fact of group) {
+          const route = doc.routes.find(r => r.sessionId === fact.sessionId)?.route
+          if (route) return digestOf(route)
+        }
+        return null
+      }, limit: Math.min(DIGEST_BATCH, factSlots) })
+    const { batch, previous } = selected
+    if (selected.wait) return { run: false, day, reason: selected.wait }
     if (batch.length === 0) {
       return { run: false, reason: included.length > 0 ? 'digest_ledger_full' : 'digest_sources_unverified',
         day, excludedKeys: excluded,
@@ -4711,10 +4784,27 @@ export class RebuildEngine {
     const text = JSON.stringify({ day, facts: publicFacts })
     // The frozen boundary is the highest fact THIS request really sends — never the whole day.
     const through = batch.reduce((max, fact) => Math.max(max, fact.at), 0)
-    return { run: true, day, kind: 'digest', entryId: null, problemId: null, digestDay: day, system, text,
+    const plan = { run: true, day, kind: 'digest', entryId: null, problemId: null, digestDay: day, system, text,
+      methodFingerprint: selected.fingerprint ?? null, lastDigestTicket: selected.latestTicket,
       facts: batch, admission, through, sourceSessionId: owner.sessionId, maxTokens: DIGEST_MAX_TOKENS,
       factKeys: batch.map(fact => fact.key), excludedKeys: excluded, unprovenKeys: unprovable,
       evidenceIds: [], tokenHashes: [], parentVersion: null }
+    if (selected.splitRoute) plan.splitRoute = selected.splitRoute
+    if (previous) {
+      const source = this.#resolveSource(doc, plan)
+      if (previous.material !== this.#materialOf(plan) || !source || digestOf(source.route) !== previous.routeId) {
+        return { run: false, day, reason: 'state_changed' }
+      }
+      plan.retryTicket = previous.ticket
+      if (this.improvementMode !== 'paused' && ['truncated','output_too_large','needs_compaction'].includes(previous.terminal)) {
+        // Keep all evidence and validation constraints. Only ask for a shorter answer.
+        const hint = previous.outputBytes === 0 ? '上次生成达到上限，没有正文。' : '上次输出超限。'
+        plan.system = hint + '直接输出紧凑的完整 JSON，先给出不超过 120 字节的摘要。'
+          + '只保留最值得复用的一条有依据的行动，没有合格行动则 actions 为空数组。不要前言或解释。\n' + system
+        plan.methodFingerprint = strategies.compact
+      }
+    }
+    return plan
   }
 
   /** Apply the non-request part of the day ledger in the same document transaction as a start. */
@@ -4757,6 +4847,16 @@ export class RebuildEngine {
    *  the committing transaction so they enforce the same limit across the start window. */
   #validateDigestStart(doc, plan) {
     if (plan.kind !== 'digest') return true
+    const records = requestSummariesForDoc(doc, item =>
+      item.kind === 'digest' && (plan.splitRoute || item.digestDay === plan.day))
+    const latest = records.findLast(row => row.digestDay === plan.day)?.ticket ?? null
+    if (plan.splitRoute) {
+      const source = this.#resolveSource(doc, plan)
+      if (this.improvementMode !== 'adaptive' || !source || digestOf(source.route) !== plan.splitRoute
+        || batchExperience(records, plan.splitRoute, plan.maxTokens,
+          ticket => requestForDoc(doc, ticket)).split !== (plan.methodFingerprint === strategies.first)) return 'state_changed'
+    }
+    if (latest !== plan.lastDigestTicket) return 'state_changed'
     const row = doc.digest.days.find(item => item.day === plan.day)
     const summarized = new Set(row?.factKeys ?? [])
     const planned = plan.factKeys ?? []
@@ -4769,24 +4869,68 @@ export class RebuildEngine {
     return true
   }
 
-  /** Persist progress for a non-dispatched plan without partially recording identities. */
-  #recordDigestProgress(plan) {
-    let refusal = null
-    const result = this.store.transaction(doc => {
-      const progress = this.#applyDigestProgress(doc, plan)
-      if (progress !== true) { refusal = progress; return ROLLBACK }
+  // Accumulate only non-dispatch decisions for one synchronous scheduler pass.
+  // The scratch digest never changes the source snapshot or any material gate.
+  #stageWait(batch, plan) {
+    const filtered = ['digest_sources_unverified', 'no_source_route', 'digest_ledger_full'].includes(plan.reason)
+    if (!filtered && !['unknown_cost_never_auto_replayed', 'material_exhausted',
+      'same_material_needs_audited_retry', 'retry_low_yield'].includes(plan.reason)) return false
+    batch.digest ??= structuredClone(batch.source.digest)
+    const progress = filtered ? this.#applyDigestProgress(batch, plan) : true
+    batch.digest.waitReason = progress === true ? plan.reason : progress
+    return true
+  }
+
+  #flushWaits(batch) {
+    if (!batch.digest || isDeepStrictEqual(batch.source.digest, batch.digest)) return
+    this.store.transactionWithoutRequests(doc => {
+      // Another writer may have settled a request, added a day or changed a
+      // pause after planning. Drop stale hints and re-evaluate at the next wake.
+      if (this.#blockedNow(doc) || doc.updatedAt !== batch.source.updatedAt
+        || !isDeepStrictEqual(doc.digest, batch.source.digest)) return ROLLBACK
+      doc.digest = batch.digest
       return true
     })
-    return result.rolledBack === true ? refusal : true
+  }
+
+  beginScheduledReviews(days, workWait = null) {
+    let batch = {}
+    let handled = false
+    for (const day of new Set(days)) {
+      batch.source ??= this.store.readLight()
+      const plan = this.#reviewDayPlan(batch.source, day, batch)
+      if (this.#stageWait(batch, plan)) { handled = true; continue }
+      if (['paused', 'busy', 'in_flight', 'no_route'].includes(plan.reason)) break
+      // A summary, a successful start or a cleanup can change the day ledger.
+      // Never issue a paid request against a cached scheduling snapshot.
+      this.#flushWaits(batch)
+      const started = batch.digest ? this.beginReviewDay(day)
+        : this.#beginReviewDay(day, batch.source, plan)
+      batch = {}
+      if (plan.run) handled = true
+      if (started?.ticket) return started
+    }
+    this.#flushWaits(batch)
+    if (!handled && workWait && workWait.reason !== workWait.previous) this.#setWait(workWait.reason)
+    return null
   }
 
   beginReviewDay(day) {
     const requestedDay = day ?? localDay(this.now())
-    const plan = this.reviewDayPlan(requestedDay)
+    const source = this.store.readLight()
+    return this.#beginReviewDay(requestedDay, source, this.#reviewDayPlan(source, requestedDay))
+  }
+
+  #beginReviewDay(requestedDay, source, plan) {
     if (plan.run !== true) {
+      const batch = { source }
+      if (this.#stageWait(batch, plan)) {
+        this.#flushWaits(batch)
+        return plan
+      }
       if (plan.reason === 'done_today') {
         const digestDay = plan.day ?? requestedDay
-        if (this.store.readLight().digest.backlog.includes(digestDay)) {
+        if (this.store.readScheduleInputs().backlog.includes(digestDay)) {
           let stale = false
           this.store.transaction(doc => {
             if (!doc.digest.backlog.includes(digestDay)) return ROLLBACK
@@ -4815,14 +4959,6 @@ export class RebuildEngine {
           }
           return true
         })
-      } else if (plan.day !== undefined && ['digest_sources_unverified', 'no_source_route',
-        'digest_ledger_full'].includes(plan.reason)) {
-        // FACTS EXIST but none can be admitted RIGHT NOW. Only the permanently unprovable ones are
-        // accounted; the temporarily refused ones stay pending and are re-checked next plan, so
-        // a restored source is picked up. The day is PARTIAL, never "summarized". A full ledger
-        // similarly waits without issuing a paid request or dropping earlier identities.
-        const progress = this.#recordDigestProgress(plan)
-        this.#setWait(progress === 'digest_ledger_full' ? progress : plan.reason)
       }
       return plan
     }
@@ -4867,19 +5003,21 @@ export class RebuildEngine {
    *  summary). Called on every idle wake, not only at start. */
   syncDigest(now = this.now()) {
     const doc = this.store.readDigestInputs()
+    const today = localDay(now)
     const pending = new Set()
-    const rows = new Map(doc.digest.days.map(row => [row.day, row]))
+    const rows = new Map(doc.digest.days.map(({ day, throughAt, factKeys, unprovenKeys }) =>
+      [day, { throughAt, accounted: new Set([...(factKeys ?? []), ...(unprovenKeys ?? [])]) }]))
     const consider = (ts, key, forceDay) => {
       const day = forceDay ?? localDay(ts)
-      if (day > localDay(now)) return
+      // Today runs in its own digest hour. One unaccounted fact is enough to flag an older day.
+      if (day >= today || pending.has(day)) return
       const row = rows.get(day)
       // Only SUMMARIZED identities and permanently unprovable ones are accounted. A temporary
       // exclusion stays pending, so a restored source is picked up on the next plan.
-      const accounted = new Set([...(row?.factKeys ?? []), ...(row?.unprovenKeys ?? [])])
       // DAILY21: with recorded identities a LATE fact counts even at/below the old watermark;
       // legacy rows without identities still use the persisted boundary.
-      if (accounted.size > 0) {
-        if (!accounted.has(key)) pending.add(day)
+      if (row && row.accounted.size > 0) {
+        if (!row.accounted.has(key)) pending.add(day)
         return
       }
       if (ts > (row?.throughAt ?? 0)) pending.add(day)
@@ -4902,9 +5040,9 @@ export class RebuildEngine {
         consider(entry.updatedAt, `revision:${entry.id}:${entry.version}:${entry.updatedAt}`)
       }
     }
-    pending.delete(localDay(now)) // today runs only in its own digest hour, via dueDays
     const days = [...pending].filter(day => !doc.digest.backlog.includes(day)).sort()
-    if (days.length === 0) return { ok: true, backlog: doc.digest.backlog }
+    if (days.length === 0) return { ok: true, backlog: doc.digest.backlog, paused: doc.paused,
+      hasWorkInputs: doc.hasWorkInputs }
     return this.markDigestBacklog(days)
   }
 
@@ -4914,7 +5052,8 @@ export class RebuildEngine {
       // would cancel out syncDigest's late-fact detection.
       for (const day of days) if (!doc.digest.backlog.includes(day)) doc.digest.backlog.push(day)
       doc.digest.backlog = doc.digest.backlog.slice(-30)
-      return { ok: true, backlog: doc.digest.backlog }
+      return { ok: true, backlog: doc.digest.backlog, paused: doc.controls.userPaused === true,
+        hasWorkInputs: hasBackgroundWorkInputs(doc) }
     })
   }
 

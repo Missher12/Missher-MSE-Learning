@@ -87,7 +87,7 @@ function readObjectBytes(root, hash) {
 
 const parseStoredObject = bytes => JSON.parse(bytes.toString('utf8'))
 
-function readObjectValue(root, hash, decode = parseStoredObject) {
+function readObjectValue(root, hash, decode = parseStoredObject, keepDecoder = null) {
   const path = objectPath(root, hash)
   const key = objectCacheKey(root, hash)
   try {
@@ -100,7 +100,10 @@ function readObjectValue(root, hash, decode = parseStoredObject) {
       objectCache.set(key, cached)
       return cached.value
     }
-    if (cached !== undefined) {
+    // An indexed traversal can borrow a transient representation. Never evict a
+    // validated collection page for that traversal, or retain both decodings.
+    const transient = cached?.identity === identity && cached.decode === keepDecoder
+    if (cached !== undefined && !transient) {
       objectCache.delete(key)
       cachedObjectBytes -= cached.weight
     }
@@ -111,7 +114,7 @@ function readObjectValue(root, hash, decode = parseStoredObject) {
       && objectIdentity(after) === identity,
     'invalid_memory')
     const weight = bytes.length
-    if (weight <= OBJECT_CACHE_BYTES) {
+    if (!transient && weight <= OBJECT_CACHE_BYTES) {
       objectCache.set(key, { identity, value, weight, decode })
       cachedObjectBytes += weight
       while (objectCache.size > OBJECT_CACHE_LIMIT || cachedObjectBytes > OBJECT_CACHE_BYTES) {

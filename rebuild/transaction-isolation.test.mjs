@@ -184,7 +184,7 @@ test('existing deeply nested import metadata is readable and detached', t => {
   assert.deepEqual(readFileSync(store.path), raw)
 })
 
-test('pause and digest projections keep full validation and omit imported entries', t => {
+test('pause, schedule and digest projections validate entries and keep their detached inputs', t => {
   const { store } = fixture(t)
   const [imported] = store.read().entries
   const id = 'mem_' + 'e'.repeat(24)
@@ -194,17 +194,25 @@ test('pause and digest projections keep full validation and omit imported entrie
   })
   const doc = store.readLight()
   const digest = store.readDigestInputs()
+  assert.doesNotThrow(() => store.assertReadable())
   assert.equal(store.readPaused(), true)
+  assert.equal(digest.paused, true)
   assert.deepEqual(digest.entries.map(row => row.id), [id])
   assert.deepEqual(digest.turnFacts, doc.turnFacts)
   assert.deepEqual(digest.digest, doc.digest)
   digest.digest.backlog.push('2026-12-09')
   assert.deepEqual(store.readDigestInputs().digest, doc.digest)
+  const schedule = store.readScheduleInputs()
+  assert.deepEqual(schedule.routes, doc.routes)
+  assert.deepEqual(schedule.corrections, doc.corrections)
+  schedule.backlog.push('2026-12-09')
+  assert.deepEqual(store.readScheduleInputs().backlog, doc.digest.backlog)
   const reference = JSON.parse(readFileSync(store.path)).entryRoots.find(ref => ref !== null
     && JSON.parse(readFileSync(join(store.stateRoot, `.memory-v1-object-${ref}.json`)))
       .rows.some(([key]) => key === imported.id))
   writeFileSync(join(store.stateRoot, `.memory-v1-object-${reference}.json`), '{}')
-  for (const read of [() => store.readPaused(), () => store.readDigestInputs()]) {
+  for (const read of [() => store.readPaused(), () => store.readDigestInputs(),
+    () => store.readScheduleInputs(), () => store.assertReadable()]) {
     assert.throws(read, { code: 'invalid_memory' })
   }
 })

@@ -48,7 +48,7 @@ import { isV5Manifest, loadV5Document, getV5Request, iterateV5Requests,
   getV5RequestMetadata, getV5LatestMaterialRequest, listV5RequestMetadata,
   getV5MigrationSource, readV5RecallCandidates,
   v5StorageStats, v5DocumentFits, readStoredObject, V5_OBJECT_PREFIX } from './storage-v5.mjs'
-import { isV6Manifest, loadV6Document, writeV6Document, readV6RecallCandidates,
+import { isV6Manifest, copyOfferedEntries, loadV6Document, writeV6Document, readV6RecallCandidates,
   getV6MigrationSource, v6StorageStats, v6DocumentFits, v6StrategyHistoryKey,
   v6HasAdaptivePolicyHistory, v6HasRecallStrategyHistory, v6GetMethodHistory } from './storage-v6.mjs'
 
@@ -209,17 +209,34 @@ const methodFeedbackValid = row => isPlainObject(row)
   // same turn can never be counted twice after the rollback.
   && (row.voided === undefined || typeof row.voided === 'boolean')
 
-const entryValid = entry => isPlainObject(entry)
-  && Object.keys(entry).every(key => ['id', 'type', 'status', 'instruction', 'applicability', 'exclusions',
+const entryFields = new Set(['id', 'type', 'status', 'instruction', 'applicability', 'exclusions',
     'visibility', 'originScope', 'originEnvironment', 'originSession', 'originSessions', 'lesson', 'problemSignature',
     'version', 'parentVersion', 'superseded', 'injected', 'recurrences', 'createdAt', 'updatedAt',
     'lastInjectedAt', 'evidenceHash', 'methodStats', 'pythonReceiptBirthProof', 'factDigest', 'digestDay', 'importedFrom',
-    'sourceDigest'].includes(key))
+    'sourceDigest'])
+function onlyEntryFields(row) {
+  for (const key in row) if (Object.hasOwn(row, key) && !entryFields.has(key)) return false
+  return true
+}
+
+// Count Unicode code points without materialising the string twice for every validation.
+function validInstruction(value) {
+  if (typeof value !== 'string' || value.length < 8 || value.length > 480
+    || Buffer.byteLength(value, 'utf8') > 480) return false
+  if (value.length >= 15 && value.length <= 240) return true // at least ceil(length/2) points
+  let count = 0
+  for (let i = 0; i < value.length; i++) {
+    if (value.codePointAt(i) > 0xffff) i++
+    if (++count > 240) return false
+  }
+  return count >= 8
+}
+
+const entryValid = entry => isPlainObject(entry) && onlyEntryFields(entry)
   && entryHex(entry.id)
   && ['rule', 'lesson', 'digest'].includes(entry.type)
   && ENTRY_STATUSES.includes(entry.status)
-  && typeof entry.instruction === 'string' && [...entry.instruction].length >= 8
-  && [...entry.instruction].length <= 240 && Buffer.byteLength(entry.instruction, 'utf8') <= 480
+  && validInstruction(entry.instruction)
   && (entry.applicability === '' || boundedLabel(entry.applicability, 160))
   && (entry.exclusions === '' || boundedLabel(entry.exclusions, 160))
   && ['global', 'scoped'].includes(entry.visibility)
@@ -900,11 +917,16 @@ export function validateDoc(doc) {
     throw new LearningError('invalid_memory')
   }
   if (doc.problemLoop !== undefined && !problemLoopValid(doc)) throw new LearningError('invalid_memory')
-  const ids = new Set(doc.entries.map(entry => entry.id))
+  const ids = new Set()
+  for (const entry of doc.entries) ids.add(entry.id)
   if (ids.size !== doc.entries.length) throw new LearningError('invalid_memory')
 }
 
 export const memoryOf = doc => (doc.problemLoop === undefined ? ensureProblemLoop(doc) : doc.problemLoop)
+
+// Extraction needs a queued correction. Revision and reflection both need a stored problem.
+export const hasBackgroundWorkInputs = doc => doc.corrections.some(row => row.status === 'pending')
+  || (doc.problemLoop?.problems.length ?? 0) > 0
 
 const NO_COMMIT = Symbol('mse-rebuild.no-commit')
 export const noCommit = value => ({ [NO_COMMIT]: value })
@@ -958,6 +980,8 @@ function hasStoredObjects(root) {
     throw new LearningError('state_unavailable')
   }
 }
+
+const turnFactDraft = Symbol('turnFactDraft')
 
 export class MemoryStore {
   // One bounded document with a private directory, exclusive cross-process writer lease, and an
@@ -1138,18 +1162,45 @@ export class MemoryStore {
     const snapshot = this.#readSnapshotAt(root, { includeRequests: false })
     return this.#attachRequestAccess(snapshot.doc, root, snapshot.manifest)
   }
-  // Both projections still validate the whole snapshot. Cached entry rows stay inside the store.
+  assertReadable() {
+    this.#readSnapshotAt(this.#resolveRoot(), { copyEntries: false })
+  }
+  // The projections still validate entry pages. Cached entry rows stay inside the store.
+  // Evidence matching only consults editions offered on this turn. The full
+  // collection is validated before projection. No cached row escapes the store.
+  readTurnOffers(turnKey) {
+    const root = this.#resolveRoot()
+    const { doc, manifest } = this.#readSnapshotAt(root, { copyEntries: false })
+    const ids = new Set()
+    for (const receipts of [doc.receipts, doc.midTurnReceipts]) {
+      for (const receipt of receipts) {
+        if (receipt.turnKey === turnKey) for (const offer of receipt.offered) ids.add(offer.id)
+      }
+    }
+    doc.entries = copyOfferedEntries(doc.entries, ids)
+    return this.#attachRequestAccess(doc, root, manifest)
+  }
+  readProbeInputs() {
+    const { doc } = this.#readSnapshotAt(this.#resolveRoot(), { copyEntries: false })
+    return { recallStrategy: doc.recallStrategy, turnFacts: doc.turnFacts }
+  }
   readPaused() {
     const { doc } = this.#readSnapshotAt(this.#resolveRoot(), { includeRequests: false, copyEntries: false })
     return doc.controls.userPaused === true
   }
+  readScheduleInputs() {
+    const { doc } = this.#readSnapshotAt(this.#resolveRoot(), { copyEntries: false })
+    return { corrections: doc.corrections, routes: doc.routes, backlog: doc.digest.backlog,
+      hasWorkInputs: hasBackgroundWorkInputs(doc) }
+  }
   readDigestInputs() {
-    const { doc } = this.#readSnapshotAt(this.#resolveRoot(), { includeRequests: false, copyEntries: false })
+    const { doc } = this.#readSnapshotAt(this.#resolveRoot(), { copyEntries: false })
     const { digest, turnFacts, checkEvents, problemLoop } = doc
     const entries = doc.entries.filter(row => row.importedFrom === null)
       .map(({ id, type, version, parentVersion, createdAt, updatedAt }) =>
         ({ id, type, version, parentVersion, createdAt, updatedAt }))
-    return { digest, turnFacts, checkEvents, problemLoop, entries }
+    return { digest, turnFacts, checkEvents, problemLoop, entries, paused: doc.controls.userPaused === true,
+      hasWorkInputs: hasBackgroundWorkInputs(doc) }
   }
   /** One validated document plus its exact bounded source bytes; reads never create or migrate. */
   readSnapshot() {
@@ -1157,19 +1208,38 @@ export class MemoryStore {
     return { doc: this.#attachRequestAccess(snapshot.doc, this.root, snapshot.manifest), exists: snapshot.exists,
       bytes: snapshot.bytes === null ? null : Buffer.from(snapshot.bytes) }
   }
-  transaction(mutate) { return this.#transaction(mutate) }
+  transaction(mutate, options) {
+    return this.#transaction(mutate, { factUpdate: options?.[turnFactDraft] })
+  }
+  transactionTurnFacts(mutate, { sessionId, turnKey, recover }) {
+    return this.transaction(mutate, { [turnFactDraft]: { sessionId, turnKey, recover } })
+  }
   transactionWithoutRequests(mutate) { return this.#transaction(mutate, { includeRequests: false }) }
   transactionRecall(prompt, mutate, extraEntryIds = []) {
     check(typeof prompt === 'string' && prompt.length <= 32_768, 'invalid_prompt')
     check(Array.isArray(extraEntryIds), 'invalid_entry_ids')
     return this.#transaction(mutate, { recallPrompt: prompt, extraEntryIds })
   }
-  #transaction(mutate, { recallPrompt = null, extraEntryIds = [], includeRequests = true } = {}) {
+  #transaction(mutate, { recallPrompt = null, extraEntryIds = [], includeRequests = true, factUpdate = null } = {}) {
     const root = this.#resolveRoot({ writable: true })
     return withMemoryStoreLock(root, () => {
       const comparisonEntries = recallPrompt === null ? [] : null
-      let source = this.#readSnapshotAt(root, { recallPrompt, extraEntryIds, comparisonEntries,
+      // A routine fact update cannot touch entries. Still validate every immutable page,
+      // then discard the catalogue before exposing the draft. If a previous turn could
+      // need settlement, open the standard owned draft under the same writer lock.
+      let source = this.#readSnapshotAt(root, { recallPrompt, extraEntryIds,
+        comparisonEntries: factUpdate ? null : comparisonEntries, copyEntries: !factUpdate,
         includeRequests: recallPrompt === null && includeRequests })
+      let factsOnly = false
+      if (factUpdate && source.manifest?.format === 6) {
+        if (factUpdate.recover && source.doc.turnFacts.some(f => f.sessionId === factUpdate.sessionId
+          && f.turnKey !== factUpdate.turnKey && f.outcome === null)) {
+          source = this.#readSnapshotAt(root, { comparisonEntries })
+        } else {
+          factsOnly = true
+          source.doc.entries = Object.freeze([])
+        }
+      }
       // The one-time format-5 → format-6 migration needs the full legacy ordered collections.
       // Subsequent format-6 recall transactions stay indexed and only open candidates.
       if (recallPrompt !== null && isV5Manifest(source.manifest)) {
@@ -1191,6 +1261,7 @@ export class MemoryStore {
         throw new LearningError('transaction_async')
       }
       if (out === ROLLBACK) return { ok: false, rolledBack: true }
+      if (factsOnly) check(Array.isArray(doc.entries) && doc.entries.length === 0, 'invalid_memory')
       const requestedNoCommit = out !== null && typeof out === 'object'
         && Object.hasOwn(out, NO_COMMIT)
       const result = requestedNoCommit ? out[NO_COMMIT] : out
@@ -1243,7 +1314,7 @@ export class MemoryStore {
           turnFactChanges,
           validateTurnFact: row => check(factValid(row), 'invalid_memory'),
           requestChanges: [...requestChanges.values()], bootstrapRequests: legacyRequests,
-          partialEntries: recallPrompt !== null,
+          partialEntries: recallPrompt !== null || factsOnly,
         })
         this.hasObservedStore = true
         this.#recordCommit('confirmed')
@@ -1366,9 +1437,18 @@ function sameScalarEntry(before, after) {
 const sameV6Entry = (before, after) => sameScalarEntry(before, after) || sameJson(before, after)
 
 function diffRows(before, after, same = sameJson) {
+  const changes = []
+  // Validated entry ids are unique. Prefer a linear scan if order and membership
+  // stayed stable, including the usual case where just usage counters changed.
+  if (same === sameV6Entry && before.length === after.length
+    && before.every((row, index) => row.id === after[index].id)) {
+    for (let i = 0; i < before.length; ++i) {
+      if (!same(before[i], after[i])) changes.push({ id: before[i].id, before: before[i], after: after[i] })
+    }
+    return changes
+  }
   const left = new Map(before.map(row => [row.id, row]))
   const right = new Map(after.map(row => [row.id, row]))
-  const changes = []
   for (const id of new Set([...left.keys(), ...right.keys()])) {
     const old = left.get(id) ?? null
     const next = right.get(id) ?? null

@@ -59,7 +59,8 @@ const decodeIndexedCollection = bytes => validateCollectionNode(decodeRecallEntr
 
 function collectionNode(root, reference, depth, decode = decodeCollection) {
   if (reference === null) return emptyCollection(depth)
-  const node = readStoredObjectValue(root, reference, decode)
+  const node = readStoredObjectValue(root, reference, decode,
+    decode === decodeIndexedCollection ? decodeCollection : null)
   check(node.depth === depth, 'invalid_memory')
   return node
 }
@@ -311,6 +312,11 @@ function applyEntryUsage(entry, usage) {
   entry.lastInjectedAt = usage.lastInjectedAt
   if (usage.methodStats === null) delete entry.methodStats
   else entry.methodStats = structuredClone(usage.methodStats)
+}
+
+export function copyOfferedEntries(entries, ids) {
+  if (ids.size === 0) return []
+  return entries.filter(entry => ids.has(entry.id)).map(copyCollectionValue)
 }
 
 function loadEntries(root, manifest, { validateEntry, comparisonEntries, copyEntries }) {

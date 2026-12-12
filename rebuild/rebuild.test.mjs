@@ -45,6 +45,23 @@ const copyPrivateFile = (source, target) => {
   if (process.platform !== 'win32') chmodSync(target, 0o600)
   return target
 }
+// MSE_LIVE_LIBRARY points only at an exported, frozen test copy. A format-6
+// manifest alone omits the immutable pages needed for a faithful reopen.
+import { isV6Manifest, v6ObjectReferences } from './storage-v6.mjs'
+import { V5_OBJECT_PREFIX } from './storage-v5.mjs'
+function copyFrozenLibrary(source, destination) {
+  const bytes = readFileSync(source)
+  const manifest = JSON.parse(bytes)
+  if (isV6Manifest(manifest)) {
+    for (const ref of new Set(v6ObjectReferences(dirname(source), manifest))) {
+      assert.match(ref, /^[a-f0-9]{64}$/u)
+      const name = V5_OBJECT_PREFIX + ref + '.json'
+      const path = copyPrivateFile(join(dirname(source), name), join(destination, name))
+      assert.equal(hashFile(path), ref)
+    }
+  }
+  writePrivateFile(join(destination, 'memory-v1.json'), bytes)
+}
 const hashFile = path => createHash('sha256').update(readFileSync(path)).digest('hex')
 const freezeTestDate = t => t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 14, 10, 0, 0) })
 
@@ -101,12 +118,44 @@ test('C1 rich failure evidence starts and persists above 64 hashes within the pr
 test('C2 unexpected background wake errors remain observable without escaping into the host', async () => {
   const w = extWiring(root(), [])
   try {
+    w.mk('sentinel', w.dir)
+    w.plugin.engine.recordCorrectionCandidate({ sessionId: 'sentinel', turnId: '1',
+      userText: '配置写入后必须先用解析器检查格式', cwd: w.dir })
     w.plugin.engine.beginWork = () => { throw Object.assign(new Error('sentinel'), { code: 'invalid_memory' }) }
     await assert.doesNotReject(() => w.plugin.wake())
     assert.equal(w.plugin.status().daily.waitReason, 'background_error_invalid_memory')
     assert.equal(w.plugin.engine.paused, false, 'do not change the user pause or settings')
     assert.equal(w.llmCalls.length, 0, 'a scheduling failure does not dispatch a provider call')
   } finally { w.plugin.dispose() }
+})
+
+test('source sweeps persist a revoked correction once and skip empty writes', () => {
+  const engine = new RebuildEngine({ stateRoot: root() })
+  engine.setSourceGuard(() => true)
+  engine.store.transaction(() => true)
+  assert.equal(engine.store.readScheduleInputs().hasWorkInputs, false)
+  const empty = readFileSync(engine.store.path)
+  assert.equal(engine.sweepUnverifiedSources(), 0)
+  assert.deepEqual(readFileSync(engine.store.path), empty)
+
+  const row = engine.recordCorrectionCandidate({ sessionId: 'source', turnId: '1',
+    userText: 'JSON 配置写好后先用解析器检查格式', cwd: '/project' })
+  assert.equal(row.ok, true)
+  assert.equal(engine.store.readDigestInputs().hasWorkInputs, true)
+  const pending = readFileSync(engine.store.path)
+  assert.equal(engine.sweepUnverifiedSources(), 0)
+  assert.deepEqual(readFileSync(engine.store.path), pending)
+
+  engine.setSourceGuard(() => false)
+  assert.equal(engine.beginWork({ sweepUnverified: true }), null)
+  const ignored = new MemoryStore({ stateRoot: engine.store.stateRoot }).read().corrections[0]
+  assert.equal(ignored.id, row.id)
+  assert.equal(ignored.status, 'ignored')
+  assert.equal(ignored.reason, 'source_unverified')
+  assert.equal(engine.store.readScheduleInputs().hasWorkInputs, false)
+  const revoked = readFileSync(engine.store.path)
+  assert.equal(engine.beginWork({ sweepUnverified: true }), null)
+  assert.deepEqual(readFileSync(engine.store.path), revoked)
 })
 
 test('live idle interval changes replace the timer without dispatching background work', async t => {
@@ -1670,6 +1719,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         visibility: 'global', scopeHash: 'aa11bb22cc33', instruction: '改插件必须在源码里修改',
         applicability: '修改已安装插件时', exclusions: '', version: 2, parentVersion: 1,
         injected: 3, recurrences: 1, updatedAt: 1, lastInjectedAt: null,
+        methodStats: { version: 2, coverage: 'complete', injected: 2, checkPasses: 1 },
         steps: null, check: null, evidenceIds: null, evidenceHash: 'a'.repeat(64) },
       { id: 'mem_bbbbbbbbbbbbbb22222222', type: 'lesson', status: 'needs_revision',
         visibility: 'scoped', scopeHash: 'dd22ee33ff44', instruction: '不要重复运行已经通过的测试',
@@ -2489,7 +2539,10 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         console.log('UI-DECISION-TEXT', JSON.stringify(spans.map(span => ({
           title: span.props.title, text: (span.children ?? []).join('') }))))
       }
-      assert.match(usageTree, /现存规则与经验/u)
+      assert.match(usageTree, /2 条在用经验 · 按每条经验的当前修订版统计/u)
+      assert.match(usageTree, /"role":"meter","aria-label":"曾随召回注入","aria-valuemin":0,"aria-valuemax":2,"aria-valuenow":1/u)
+      assert.match(usageTree, /"role":"meter","aria-label":"有客观检查通过记录","aria-valuemin":0,"aria-valuemax":2,"aria-valuenow":1/u)
+      assert.match(usageTree, /近期注入回执/u, 'the existing receipt projection feeds the learning summary')
       assert.match(usageTree, /"现存经验"/u, 'the section scopes the displayed totals to retained entries')
       assert.match(usageTree, /查看经验/u, 'a real navigation to the lessons tab')
       // MSE18: the "最近规则变更" audit is LONG TEXT and must render as full-width ordinary
@@ -3024,7 +3077,7 @@ test('M6 the REAL learning library (read-only copy) reads and writes under the n
   const home = process.env.MSE_LIVE_LIBRARY
   if (home === undefined) return t.skip('set MSE_LIVE_LIBRARY to a copied memory-v1.json to run')
   const copy = root()
-  writePrivateFile(join(copy, 'memory-v1.json'), readFileSync(home))
+  copyFrozenLibrary(home, copy)
   const engine = new RebuildEngine({ stateRoot: copy })
   const view = engine.statusView()
   assert.ok(Array.isArray(view.entries))
@@ -3829,7 +3882,7 @@ test('D21a the frozen real library copy selects a trusted owner route and prepar
   const { join } = await import('node:path')
   const dir = root()
   mkdirSync(dir, { recursive: true })
-  copyPrivateFile(src, join(dir, 'memory-v1.json'))
+  copyFrozenLibrary(src, dir)
   const engine = new RebuildEngine({ stateRoot: dir })
   const doc = engine.store.read()
   const routes = new Set(doc.routes.map(row => row.sessionId))

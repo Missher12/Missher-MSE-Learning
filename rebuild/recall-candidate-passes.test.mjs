@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { Session } from 'node:inspector/promises'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -9,7 +10,7 @@ import { readV6RecallCandidates } from './storage-v6.mjs'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 
-test('readRecallView applies real archived-version extra IDs in one candidate load', t => {
+test('readRecallView applies real archived-version extra IDs in one candidate load', async t => {
   const root = mkdtempSync(join(tmpdir(), 'mse-recall-candidate-passes-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const engine = new RebuildEngine({ stateRoot: root })
@@ -37,18 +38,29 @@ test('readRecallView applies real archived-version extra IDs in one candidate lo
   const expected = readV6RecallCandidates(root, manifest, prompt, { extraIds: [extra.id] })
   assert.deepEqual(expected.map(row => row.id), [seeded[0].id, seeded[1].id, extra.id])
 
-  const trackedIds = new Set(seeded.map(row => row.id))
-  const originalClone = globalThis.structuredClone
-  let entryCloneCount = 0
-  let view
-  globalThis.structuredClone = value => {
-    if (value !== null && typeof value === 'object' && trackedIds.has(value.id)) entryCloneCount += 1
-    return originalClone(value)
-  }
-  try { view = engine.store.readRecallView(prompt, [extra.id]) }
-  finally { globalThis.structuredClone = originalClone }
+  // Count real lookups independently of whether the storage reader uses
+  // structuredClone, field copying, or the indexed WASM decoder.
+  const profiler = new Session()
+  profiler.connect()
+  let view, coverage
+  try {
+    await profiler.post('Profiler.enable')
+    await profiler.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true })
+    view = engine.store.readRecallView(prompt, [extra.id])
+    coverage = (await profiler.post('Profiler.takePreciseCoverage')).result
+    await profiler.post('Profiler.stopPreciseCoverage')
+  } finally { profiler.disconnect() }
 
+  const calls = (file, name) => coverage.filter(row => row.url.endsWith('/' + file))
+    .flatMap(row => row.functions).filter(fn => fn.functionName === name)
+    .reduce((n, fn) => n + fn.ranges[0].count, 0)
+  assert.equal(calls('storage-v6.mjs', 'readV6RecallCandidates'), 1)
+  assert.equal(calls('storage-v6.mjs', 'lookupCollectionMany'), 1)
+  // One candidate-boundary check per requested row, plus one final document validation.
+  assert.equal(calls('memory.mjs', 'validateEntry'), expected.length)
+  assert.equal(calls('memory.mjs', 'entryValid'), 2 * expected.length)
   assert.deepEqual(view.entries, expected, 'recall order and the archived-version entry stay exact')
-  assert.equal(entryCloneCount, expected.length,
-    'each returned entry is copied and validated once during candidate lookup')
+  for (const row of view.entries) row.instruction = 'mutated outside the store'
+  assert.deepEqual(engine.store.readRecallView(prompt, [extra.id]).entries, expected,
+    'each returned entry is independently owned')
 })

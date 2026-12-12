@@ -1,3 +1,4 @@
+import { priorTurnEnd } from './improvement-evidence.mjs'
 /**
  * mse-rebuild · DSH plugin entry — the thin native wiring, on the released bundle's real
  * contracts (same plugin identity `mse-learning`, upgraded to the slim chain).
@@ -277,7 +278,7 @@ export function apply(ctx, config = {}) {
     }
   }
   const readRsiStore = () => {
-    try { return engine.store.read() } catch (error) {
+    try { return engine.store.readProbeInputs() } catch (error) {
       if (!isMemoryStorageError(error)) throw error
       return null
     }
@@ -411,15 +412,15 @@ export function apply(ctx, config = {}) {
     }
     return withRuntimeFlight({ ...view, rsiDiagnostics: rsiTraceView() })
   }
-  const ensureStoreReady = () => {
+  const ensureStoreReady = (validateSnapshot = true) => {
     let operation = 'write'
     try {
       if (!staleWorkReconciled) {
         try { engine.abandonStale(); staleWorkReconciled = true }
         catch (error) { if (error?.committed === true) staleWorkReconciled = true; throw error }
-      } else {
+      } else if (validateSnapshot) {
         operation = 'read'
-        engine.store.read()
+        engine.store.assertReadable()
       }
       if (!digestInitialized) {
         operation = 'write'
@@ -448,6 +449,8 @@ export function apply(ctx, config = {}) {
     const provider = setting('modelProvider', null)
     const model = setting('modelId', null)
     const effort = setting('reasoningEffort', '')
+    const mode = setting('improvementMode', 'adaptive')
+    engine.improvementMode = ['fixed', 'adaptive', 'paused'].includes(mode) ? mode : 'paused'
     try {
       engine.setRoute(typeof provider === 'string' && provider !== '' && typeof model === 'string'
         && model !== ''
@@ -1209,9 +1212,10 @@ export function apply(ctx, config = {}) {
     }
     const agentRoute = payload?.agent?.options
     let routeRecorded = false
+    const previous = () => sessionIdOf(session) === sessionId ? priorTurnEnd(session, Number(turn)) : null
     const recordTurnFactsSeparately = () => {
       try {
-        engine.recordTurnFacts({ sessionId, turnId: String(turn), taskSummary: userText.slice(0, 200) })
+        engine.recordTurnFacts({ sessionId, turnId: String(turn), taskSummary: userText.slice(0, 200), previous })
       } catch (error) {
         const code = typeof error?.code === 'string' ? error.code : ''
         if (code === 'invalid_memory' || code === 'capacity') {
@@ -1245,15 +1249,8 @@ export function apply(ctx, config = {}) {
       }
     }
     if (userText !== '' && inWorkspace) {
-      // MSE20-FIX1: a host store that is unreadable is a READABLE skip, never a broken step —
-      // every learning read/write below (referencesExistingRule, the immediate save, the
-      // candidate queue, turn facts) depends on it. Unknown errors still propagate.
-      try { engine.store.read() } catch (error) {
-        const code = typeof error?.code === 'string' ? error.code : ''
-        if (code !== 'state_unavailable') throw error
-        engine.noteCollectionSkip('store_unavailable', wsRoots === null ? 0 : wsRoots.length)
-        return decision
-      }
+      // ensureStoreReady() already checked this synchronous pre-step. No await or
+      // learning write intervenes. Every transaction rereads the store under lock.
       // Reuse the same bounded, end-turn-checked context collector for task disambiguation.
       // The full current turn and each selected historical item have already passed the real
       // workspace/material gate before any lexical feature extraction or adaptive write.
@@ -1352,7 +1349,7 @@ export function apply(ctx, config = {}) {
       else {
         try {
           engine.recordTurnFactsAndRoute({ sessionId, turnId: String(turn),
-            taskSummary: userText.slice(0, 200), route: agentRoute })
+            taskSummary: userText.slice(0, 200), route: agentRoute, previous })
           routeRecorded = true
         } catch (error) {
           // Keep the old capacity partial-success contract: if facts fit but the route does not,
@@ -1369,6 +1366,8 @@ export function apply(ctx, config = {}) {
     const prepared = engine.prepare({ sessionId, turnId: String(turn),
       projectKey: cwdOf(session), prompt: userText, taskContext,
       strategyEligible: userText !== '' && inWorkspace })
+    if (prepared.offered?.length) engine.receiptSignal(sessionId, turn,
+      inWorkspace && !rejectedTurns.has(sessionId + '\u0000' + String(turn)) ? 'running' : 'excluded')
     if (inWorkspace && userText !== '' && prepared.rsiProbe !== undefined) {
       rememberRsiProbe(prepared.rsiProbe)
     }
@@ -2462,6 +2461,7 @@ export function apply(ctx, config = {}) {
       const turnId = String(event.data.turn)
       const previousTurn = foregroundTurns.get(sessionId)
       if (previousTurn !== undefined && previousTurn !== turnId) {
+        engine.receiptSignal(sessionId, previousTurn, 'interrupted')
         closeMidTurnState(midTurnKey(sessionId, previousTurn))
       } else if (previousTurn === turnId) {
         closeMidTurnState(midTurnKey(sessionId, turnId))
@@ -2476,7 +2476,10 @@ export function apply(ctx, config = {}) {
       if (event.type === 'turn/cancel' && foregroundTurns.get(sessionId) === String(event.data.turn)) {
         foregroundTurns.delete(sessionId)
       }
-      if (event.type === 'turn/cancel') return
+      if (event.type === 'turn/cancel') {
+        engine.receiptSignal(sessionId, event.data.turn, 'interrupted')
+        return
+      }
     }
     if (event?.type !== 'turn/end' || sessionId === undefined) return
     const turn = event?.data?.turn
@@ -2486,6 +2489,7 @@ export function apply(ctx, config = {}) {
     {
       const endRoots = workspaceRoots()
       if (!attribution(sessionId, endRoots)) {
+        engine.receiptSignal(sessionId, turn, 'excluded')
         if (rsiTurnKey !== null) {
           recordRsiTrace(rsiTurnKey, 'settled', 'source_refused', { outcome: 'unknown' })
           rsiProbeTurns.delete(rsiTurnKey)
@@ -2502,6 +2506,7 @@ export function apply(ctx, config = {}) {
       }
     }
     if (rejectedTurns.delete(`${sessionId}\u0000${String(turn)}`)) {
+      engine.receiptSignal(sessionId, turn, 'excluded')
       if (rsiTurnKey !== null) {
         recordRsiTrace(rsiTurnKey, 'settled', 'material_refused', { outcome: 'unknown' })
         rsiProbeTurns.delete(rsiTurnKey)
@@ -2582,7 +2587,8 @@ export function apply(ctx, config = {}) {
             ? `${pythonPass.checkId === PYTHON_RECEIPT_CHECK ? 'Python receipt 双入口' : 'Python JSON/BOM'} 客观检查通过（${pythonPass.summary.reason}）`
             : `产物检查通过：${checkSeen.file}（${checkSeen.reason}）`
             : '回合完成，无客观检查记录' }))
-    safeStoreAction('turn_digest_sync_unavailable', () => engine.syncDigest())
+    if (!completed?.ok) engine.receiptSignal(sessionId, turn, 'interrupted')
+    const digest = safeStoreAction('turn_digest_sync_unavailable', () => engine.syncDigest())
     if (rsiTurnKey !== null && rsiProbeTurns.has(rsiTurnKey)) {
       if (completed === null) {
         recordRsiTrace(rsiTurnKey, 'settled', 'storage_unavailable', { outcome })
@@ -2591,13 +2597,17 @@ export function apply(ctx, config = {}) {
     }
     // Soon-after-source-turn processing over the SAME running slot: wake() holds when busy or
     // paused; the candidate stays a persistent todo until the next idle chance — no new timer.
-    if (reason !== 'aborted') void wake()
+    if (reason !== 'aborted') void wake(digest)
   }))
 
   disposers.push(ctx.on('session/disposed', session => {
     /* facts stay; only live turns drop */
     const gone = sessionIdOf(session)
     if (gone === undefined) return
+    if (foregroundTurns.has(gone)) {
+      engine.receiptSignal(gone, foregroundTurns.get(gone), 'interrupted')
+      foregroundTurns.delete(gone)
+    }
     for (const key of [...diagnosticSlots.keys()]) {
       if (key.startsWith(`${gone}\u0000`)) diagnosticSlots.delete(key)
     }
@@ -2670,10 +2680,10 @@ export function apply(ctx, config = {}) {
   // skipping — the turn-end kick and the idle timer then observe the same settled state the
   // host would, and never stack duplicate calls or race past the audit.
   let wakeRun = null
-  async function wake() {
+  async function wake(recentDigest = null) {
     if (disposed) return
     if (wakeRun !== null) { await wakeRun; return }
-    wakeRun = wakeNow().catch(error => {
+    wakeRun = wakeNow(recentDigest).catch(error => {
       if (disposed) return
       const code = typeof error?.code === 'string' && /^[a-z_]{1,48}$/u.test(error.code)
         ? error.code : 'unexpected'
@@ -2690,13 +2700,16 @@ export function apply(ctx, config = {}) {
     await wakeRun
   }
 
-  async function wakeNow() {
+  async function wakeNow(recentDigest) {
     if (disposed || running !== null) return
     refreshSettings() // volatile settings are live: a route change takes effect at the next wake
     engine.busy = foregroundTurns.size > 0
-    if (!ensureStoreReady()) return
-    if (safeStoreAction('wake_state_unavailable', () => engine.syncDigest()) === null) return
-    if (engine.busy || engine.paused) return
+    // A turn-end kick can reuse the digest it just validated in this synchronous stack.
+    // Timer wakes validate through syncDigest, including the current request projection.
+    const readyDigest = staleWorkReconciled && digestInitialized ? recentDigest : null
+    if (!ensureStoreReady(false)) return
+    const digest = readyDigest ?? safeStoreAction('wake_state_unavailable', () => engine.syncDigest())
+    if (digest === null || engine.busy || digest.paused) return
     // Registry unknown → fail CLOSED for all background dispatch (no sweep that would mark
     // rows revoked, no request/hash, no provider). Readable wait reason only; a later wake
     // with the registry back continues with the SAME pending rows.
@@ -2706,9 +2719,14 @@ export function apply(ctx, config = {}) {
     }
     // Queued OLD candidates are re-verified against CURRENT attribution before any dispatch:
     // a source the host no longer confirms is refused once, readably (kept, never looped).
-    engine.sweepUnverifiedSources()
-    let work = engine.beginWork()
-    if (work !== null) { await runBackground(work); return }
+    // Only publish the last effective wait after route recovery and the digest
+    // pass. A blocked correction and a blocked day must not alternate writes.
+    let workWait = null
+    const onBlocked = (reason, previous) => { workWait = { reason, previous } }
+    if (digest.hasWorkInputs) {
+      const work = engine.beginWork({ sweepUnverified: true, onBlocked })
+      if (work !== null) { await runBackground(work); return }
+    }
     await recoverPendingCorrectionRoutes()
     if (disposed || running !== null || foregroundTurns.size > 0) return
     refreshSettings()
@@ -2719,20 +2737,18 @@ export function apply(ctx, config = {}) {
       engine.noteCollectionSkip('registry_unavailable')
       return
     }
-    engine.sweepUnverifiedSources()
-    work = engine.beginWork()
-    if (work !== null) { await runBackground(work); return }
-    const now = Date.now()
-    if (engine.hasRoute()) {
-      if (new Date(now).getHours() >= dailyHour) {
-        const started = engine.beginReviewDay(localDayKey(now))
-        if (started?.ticket) { await runBackground(started); return }
-      }
-      for (const day of engine.store.read().digest.backlog) {
-        const started = engine.beginReviewDay(day)
-        if (started?.ticket) { await runBackground(started); return }
-      }
+    // Recheck after the await. An empty, validated queue needs no copy of the entry catalog.
+    const schedule = engine.store.readScheduleInputs()
+    workWait = null
+    if (schedule.hasWorkInputs) {
+      const work = engine.beginWork({ sweepUnverified: true, onBlocked })
+      if (work !== null) { await runBackground(work); return }
     }
+    const now = Date.now()
+    const days = !engine.hasRoute(schedule.routes) ? [] : new Date(now).getHours() >= dailyHour
+      ? [localDayKey(now), ...schedule.backlog] : schedule.backlog
+    const started = engine.beginScheduledReviews(days, workWait)
+    if (started?.ticket) { await runBackground(started); return }
     // One synchronous bounded slice, last in this joined wake. The next slice must win idle again.
     if (now - engine.idleSince >= wakeMs) engine.tidyIdle(now, dailyHour)
   }
