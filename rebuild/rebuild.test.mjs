@@ -1619,7 +1619,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       },
       Fragment: 'fragment',
     }
-    const primitives = ['Button', 'IconChevronRightOutlineRegular', 'IconChevronsUpDownOutlineRegular',
+    const primitives = ['Button', 'IconChevronRightOutlineRegular', 'IconChevronDownOutlineRegular',
       'Input', 'Menu', 'SegmentedTabs', 'StateDot', 'Switch']
     const clientModule = loaded[0].factory(id => {
       if (id === 'react') return reactStub
@@ -1649,6 +1649,12 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
     assert.equal(clientModule.__test.zh.cancelChanges, '取消修改')
     assert.equal(clientModule.__test.en.saveSettings, 'Save settings')
     assert.equal(clientModule.__test.en.cancelChanges, 'Cancel changes')
+    assert.match(clientModule.__test.STYLE,
+      /\.mse-details\[data-mse-surface="settings"\]>\.mse-pane\{[^}]*overflow-y:auto;[^}]*scrollbar-width:none;/u,
+      'the settings pane scrolls without drawing a bar over the right-hand controls')
+    assert.match(clientModule.__test.STYLE,
+      /\.mse-picker-menu>\[role="presentation"\]\{[^}]*scrollbar-width:thin;/u,
+      'only the dropdown keeps its thin scroll indicator')
     assert.match(clientModule.__test.STYLE, /SegmentedTabs|\.mse-disclosure|@media\(max-width:620px\)/u)
     assert.match(clientModule.__test.STYLE,
       /\.mse-control-list\{border:0;border-radius:0;padding:0;background:transparent\}/u,
@@ -1687,8 +1693,8 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       /\.mse-numeric-control \.mse-unit\{[^}]*position:absolute;[^}]*pointer-events:none/u,
       'units sit over the same full-width control without shifting its value')
     assert.match(clientModule.__test.STYLE,
-      /\.mse-settings-value-row \.mse-picker-trigger\{[^}]*height:32px;min-height:32px;[^}]*background:var\(--dsw-alias-bg-module-platform\)/u,
-      'daily time uses the same 32px control width and host fill')
+      /\.mse-details \.mse-picker-trigger\{[^}]*width:100%;height:32px;min-height:32px;[^}]*box-shadow:none;background:var\(--dsw-alias-bg-module-platform\)/u,
+      'the time picker fills the 32px control row without a second inset outline')
     assert.match(clientModule.__test.STYLE,
       /\.mse-settings-advanced>\.mse-disclosure>summary\{min-height:40px;padding-block:8px\}/u,
       'the two advanced disclosure rows stay compact')
@@ -1918,6 +1924,20 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       const button = (tree, label) => findUi(tree, node => node.type === 'Button' && node.props['aria-label'] === label)
       const menu = (tree, id) => findUi(tree, node => node.props['data-mse-picker'] === id)
       const render = () => { cursor = 0; return section.Page(props) }
+      const pane = findUi(overviewTree, node => node.props.className === 'mse-pane')
+      assert.equal(pane.props.tabIndex, 0, 'the scrollable panel stays keyboard accessible')
+      const hour = menu(overviewTree, 'daily-hour')
+      assert.equal(hour.props.listClassName, 'mse-picker-menu')
+      assert.equal(hour.props.minWidthFromAnchor, true)
+      assert.equal(hour.props.dense, true)
+      assert.deepEqual(hour.props.items.map(item => item.id), Array.from({ length: 24 }, (_, i) => String(i)))
+      hour.props.anchor.props.onClick()
+      const opened = menu(render(), 'daily-hour')
+      const current = opened.props.items.filter(item => item.label?.props?.className === 'mse-picker-current')
+      assert.deepEqual(current.map(item => item.id), [opened.props.selectedId])
+      opened.props.onClose()
+      assert.equal(menu(render(), 'daily-hour').props.open, false)
+      assert.equal(writes.length, 0, 'opening and closing the picker leaves settings untouched')
       const change = (tree, label, value) => input(tree, label).props.onChange({ currentTarget: { value } })
       assert.equal(input(overviewTree, '空闲检查间隔').props.value, '10')
       const recallInput = input(overviewTree, '每轮召回上限')

@@ -3,11 +3,9 @@
  */
 window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (require) => {
   const React = require('react')
-  // The host's own settings components, loaded from the platform's static module table — they
-  // carry the real control sizes, radii, borders, hover/focus rings and light/dark tokens,
-  // which is why this page needs no control styling of its own.
+  // Keep the host components for keyboard navigation, focus rings and theme tokens.
   const {
-    Button, IconChevronRightOutlineRegular, IconChevronsUpDownOutlineRegular, Input, Menu,
+    Button, IconChevronRightOutlineRegular, IconChevronDownOutlineRegular, Input, Menu,
     SegmentedTabs, StateDot, Switch,
   } = require('@deepseek-ai/dsh-client-ui-primitives')
   const h = React.createElement
@@ -632,7 +630,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-heading-action{min-width:64px}
 .mse-details .mse-pane{min-width:0;padding:4px 2px 8px}
 .mse-details .mse-pane:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px;border-radius:8px}
-.mse-details[data-mse-surface="settings"]>.mse-pane{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior-y:contain}
+.mse-details[data-mse-surface="settings"]>.mse-pane{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;overscroll-behavior-y:contain}
+.mse-details[data-mse-surface="settings"]>.mse-pane::-webkit-scrollbar{display:none}
 .mse-details .mse-pane>.mse-section-title:first-child{margin-top:2px}
 .mse-details .mse-panel-message,.mse-details .mse-empty{padding:12px 14px;border-radius:10px;background:var(--dsw-alias-bg-module-platform)}
 .mse-details .mse-empty{color:var(--dsw-alias-label-secondary);font-size:13px}
@@ -644,7 +643,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-settings>.mse-control-list+.mse-control-list{margin-top:24px}
 .mse-details .mse-control-list>.mse-row,.mse-details .mse-control-list>.mse-disclosure>summary{min-height:52px;padding-block:10px}
 .mse-details .mse-control-list>.mse-disclosure:last-child{border-bottom:0}
-.mse-settings{--mse-control-width:min(44%,176px)}
+.mse-details [data-mse-improvement],.mse-settings{--mse-control-width:min(44%,176px)}
 .mse-details .mse-row { display: flex; gap: 20px; align-items: center; padding: 10px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); min-width: 0; }
 .mse-details .mse-settings .mse-row{gap:12px}
 .mse-details .mse-settings>.mse-control-list>.mse-row{min-height:44px;padding-block:6px}
@@ -657,8 +656,6 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-hint{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:22px;margin-top:4px;overflow-wrap:anywhere}
 .mse-details .mse-row-side{flex:none;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:13px}
 .mse-details .mse-settings .mse-row-side{max-width:65%}
-.mse-details .mse-settings .mse-picker{width:7rem}
-.mse-details .mse-settings .mse-picker-trigger{width:100%}
 .mse-details .mse-setting-number{width:70px;min-width:0;font-variant-numeric:tabular-nums}
 .mse-details .mse-settings-value-row .mse-row-side{width:var(--mse-control-width);flex:0 0 var(--mse-control-width);max-width:100%}
 .mse-details .mse-numeric-control{position:relative;width:100%;height:32px;min-width:0}
@@ -667,8 +664,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-settings-value-row .mse-numeric-control .mse-setting-number input[type=number]::-webkit-inner-spin-button,.mse-details .mse-settings-value-row .mse-numeric-control .mse-setting-number input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .mse-details .mse-numeric-control .mse-unit{position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);pointer-events:none;white-space:nowrap}
 .mse-details .mse-settings-value-row .mse-picker{width:100%}
-.mse-details .mse-settings-value-row .mse-picker-trigger{width:100%;height:32px;min-height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary)}
-.mse-details .mse-setting-text{width:218px;max-width:100%;min-width:0}
+.mse-details .mse-settings-advanced .mse-picker,.mse-details .mse-setting-text{width:218px;max-width:100%;min-width:0}
 .mse-details .mse-settings-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
 .mse-details .mse-overview-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px;padding-top:10px;border-top:0.5px solid var(--dsw-alias-border-l2)}
 .mse-details .mse-settings>.mse-control-list.mse-settings-advanced{margin-top:16px;border:0;border-top:0.5px solid var(--dsw-alias-border-l2);padding:8px 0 0}
@@ -725,15 +721,23 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-definition dd{margin:0;text-align:right;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}
 .mse-details .mse-definition.mse-left dd{text-align:left}
 .mse-details .mse-picker{display:inline-flex;flex:none;min-width:0;max-width:100%}
-.mse-details .mse-picker-trigger{max-width:100%;justify-content:space-between;gap:8px}
-.mse-details .mse-picker-label { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
-.mse-details .mse-picker-chevrons{flex:none;color:var(--dsw-alias-label-tertiary)}
+.mse-details .mse-picker-trigger{position:relative;width:100%;height:32px;min-height:32px;padding-inline:24px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);box-shadow:none;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font-size:13px}
+.mse-details .mse-picker-trigger[aria-expanded="true"]{border-color:var(--dsw-alias-label-tertiary)}
+.mse-details .mse-picker-label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;font-variant-numeric:tabular-nums}
+.mse-details .mse-picker-chevron{position:absolute;inset-inline-end:8px;width:14px;height:14px;color:var(--dsw-alias-label-secondary);pointer-events:none}
+.mse-details .mse-picker-trigger[aria-expanded="true"] .mse-picker-chevron{transform:rotate(180deg)}
+.mse-details .mse-picker-wide,.mse-details .mse-filters .mse-picker{width:100%}
+/* DSH portals the menu to the document body. Keep its native positioning and checkmark. */
+.mse-picker-menu>[role="presentation"]{max-height:210px;overscroll-behavior-y:contain;font-variant-numeric:tabular-nums;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2) transparent}
+.mse-picker-menu [role="menuitem"]{position:relative;padding-inline:24px;text-align:center}
+.mse-picker-menu [role="menuitem"]>svg{position:absolute;inset-inline-end:8px}
+.mse-picker-menu [role="menuitem"]:has(.mse-picker-current){font-weight:500;background:var(--dsw-alias-bg-module-platform)}
 .mse-details .mse-error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:20px;overflow-wrap:anywhere}
 .mse-details .mse-notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px;min-height:20px;overflow-wrap:anywhere}
 .mse-details .mse-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
 .mse-details .mse-lessons-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px)}
 .mse-details .mse-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
-.mse-details .mse-filters .mse-picker,.mse-details .mse-filters .mse-picker-trigger{width:100%}
+.mse-details .mse-filters .mse-picker-trigger{padding-inline:22px;font-size:12px}
 .mse-details .mse-activity-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;overflow:hidden;border:0.5px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-3)}
 .mse-details .mse-activity-metric{display:flex;min-width:0;flex-direction:column;align-items:center;padding:8px 6px;text-align:center}
 .mse-details .mse-activity-metric+.mse-activity-metric{border-left:0.5px solid var(--dsw-alias-border-l2)}
@@ -787,6 +791,9 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-definition{grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:8px 12px}
 .mse-details .mse-activity-grid,.mse-details .mse-activity-months{column-gap:2px}
 }
+@container(max-width:320px){
+.mse-details .mse-filters{grid-template-columns:minmax(0,1fr)}
+}
 @container(max-width:300px){
 .mse-details .mse-settings .mse-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,65%);align-items:center;gap:4px 8px}
 .mse-details .mse-settings{--mse-control-width:min(58%,176px)}
@@ -797,11 +804,6 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-settings .mse-picker{max-width:100%}
 .mse-details .mse-activity-header{flex-wrap:wrap;gap:6px}
 }
-.mse-details .mse-picker-trigger { position: relative; justify-content: center; padding-inline: 28px; }
-.mse-details .mse-picker-chevrons { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
-.mse-details .mse-picker-wide{width:100%}
-.mse-details .mse-tabs-host button[role="tab"][aria-haspopup="menu"]{width:100%;padding-inline:12px 32px}
-.mse-details .mse-tabs-host button[role="tab"][aria-haspopup="menu"] .mse-picker-label{text-align:left}
 .mse-details input:not([type=checkbox]) { text-align: center; line-height: 30px; }
 `
 
@@ -847,13 +849,25 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       unit ? h('span', { key: 'u' }, unit) : null]),
   ])
 
+  // Stable callback ref so a status refresh won't reset keyboard navigation in an open menu.
+  function revealPickerSelection(label) {
+    const item = label?.closest('[role="menuitem"]')
+    item?.focus({ preventScroll: true })
+    item?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }
+
   function Picker({ label, value, options, onChange, disabled = false, testId = undefined, className = '',
     prefix = null, triggerProps = {} }) {
     const [open, setOpen] = React.useState(false)
     const selected = options.find(option => option.id === value) ?? options[0]
-    const items = options.map(option => ({ id: option.id === '' ? '__default' : option.id, label: option.label }))
+    const items = options.map(option => ({
+      id: option.id === '' ? '__default' : option.id,
+      label: open && option === selected
+        ? h('span', { className: 'mse-picker-current', ref: revealPickerSelection }, option.label)
+        : option.label,
+    }))
     return h(Menu, {
-      open, portal: true, compact: true, align: 'end', minWidthFromAnchor: true,
+      open, portal: true, dense: true, align: 'end', minWidthFromAnchor: true, listClassName: 'mse-picker-menu',
       className: `mse-picker ${className}`.trim(),
       'data-mse-picker': testId,
       anchor: h(Button, { ...triggerProps, variant: 'outline', size: 'sm', disabled, className: 'mse-picker-trigger',
@@ -862,7 +876,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         h('span', { key: 'l', className: 'mse-picker-label',
           title: prefix === null ? (selected?.label ?? label) : `${prefix}：${selected?.label ?? label}` },
         prefix === null ? (selected?.label ?? label) : `${prefix}：${selected?.label ?? label}`),
-        h(IconChevronsUpDownOutlineRegular, { key: 'c', className: 'mse-picker-chevrons' }),
+        h(IconChevronDownOutlineRegular, { key: 'c', className: 'mse-picker-chevron' }),
       ]),
       items,
       selectedId: value === '' ? '__default' : value,
