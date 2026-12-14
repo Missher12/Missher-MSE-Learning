@@ -1600,7 +1600,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
     const effectRuns = []
     const reactStub = {
       createElement: (type, props, ...children) => (typeof type === 'function'
-        // Function components (the internal Picker) RENDER in the stub, on the same state
+        // Function components (including segmented choices) RENDER in the stub, on the same state
         // cursor, so assertions can see the actual visible trigger text, not just props.
         ? type({ ...props })
         : { type, props: props ?? {}, children }),
@@ -1620,7 +1620,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       Fragment: 'fragment',
     }
     const primitives = ['Button', 'IconChevronRightOutlineRegular', 'IconChevronDownOutlineRegular',
-      'Input', 'Menu', 'SegmentedTabs', 'StateDot', 'Switch']
+      'Input', 'StateDot', 'Switch']
     const clientModule = loaded[0].factory(id => {
       if (id === 'react') return reactStub
       if (id === '@deepseek-ai/dsh-client-ui-primitives') {
@@ -1633,8 +1633,13 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
     // The original design and the retained-history activity page use host primitives.
     assert.deepEqual(clientModule.__test.TABS, ['overview', 'lessons', 'recall', 'tasks', 'usage', 'activity'])
     for (const dict of [clientModule.__test.zh, clientModule.__test.en]) {
-      const navigation = clientModule.__test.settingsTabNavigation('overview', () => {}, dict, false)
-      const items = navigation.props.items
+      const navigation = clientModule.__test.settingsTabNavigation('overview', () => {}, dict)
+      const items = navigation.children[0].map(({ props }) => {
+        assert.equal(props.role, 'tab')
+        assert.equal(props['aria-selected'], props.key === 'overview')
+        assert.equal(props['aria-controls'], `mse-pane-${props.key}`)
+        return { value: props.key, id: props.id }
+      })
       assert.equal(items.length, 6, 'each locale renders all six tabs')
       assert.deepEqual(items.map(item => item.value), clientModule.__test.TABS)
       assert.equal(new Set(items.map(item => item.id)).size, 6, 'each locale uses unique tab ids')
@@ -1649,72 +1654,26 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
     assert.equal(clientModule.__test.zh.cancelChanges, '取消修改')
     assert.equal(clientModule.__test.en.saveSettings, 'Save settings')
     assert.equal(clientModule.__test.en.cancelChanges, 'Cancel changes')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-details\[data-mse-surface="settings"\]>\.mse-pane\{[^}]*overflow-y:auto;[^}]*scrollbar-width:none;/u,
-      'the settings pane scrolls without drawing a bar over the right-hand controls')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-picker-menu>\[role="presentation"\]\{[^}]*scrollbar-width:thin;/u,
-      'only the dropdown keeps its thin scroll indicator')
-    assert.match(clientModule.__test.STYLE, /SegmentedTabs|\.mse-disclosure|@media\(max-width:620px\)/u)
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-control-list\{border:0;border-radius:0;padding:0;background:transparent\}/u,
-      'ordinary settings groups are flat')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings>\.mse-section-title\{margin:0 0 4px;font-size:15px;line-height:22px;color:var\(--dsw-alias-label-primary\);font-weight:600\}/u,
-      'settings group titles use the DSH native hierarchy')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings>\.mse-control-list\+\.mse-section-title\{margin-top:20px\}/u,
-      'Overview group spacing stays compact')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-control-list>\.mse-row,[^}]*min-height:52px;padding-block:10px\}/u,
-      'other pages retain the shared row spacing')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings>\.mse-control-list>\.mse-row\{min-height:44px;padding-block:6px\}/u,
-      'only Overview setting rows use the compact 44px height')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-details \.mse-row \{ display: flex; gap: 20px/u,
-      'the general row gap stays unchanged outside Overview')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings\{--mse-control-width:min\(44%,176px\)\}/u,
-      'ordinary setting values share the reference 176px control column')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings-value-row \.mse-row-side\{[^}]*width:var\(--mse-control-width\)[^}]*\}/u,
-      'idle interval, daily time and recall use the shared right column')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings-value-row \.mse-numeric-control \.mse-setting-number\{[^}]*display:flex;[^}]*box-sizing:border-box;[^}]*width:100%;height:32px;min-width:0;padding:0;[^}]*background:var\(--dsw-alias-bg-module-platform\)/u,
-      'the host Input wrapper keeps its flex layout, theme fill and 32px frame')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-setting-number input\[type=number\]\{[^}]*box-sizing:border-box;[^}]*flex:1 1 auto;[^}]*width:100%;height:100%;min-width:0;padding-inline:34px;[^}]*text-align:center;[^}]*appearance:textfield/u,
-      'only the actual number input receives centered text and symmetric unit clearance')
-    assert.match(clientModule.__test.STYLE,
-      /input\[type=number\]::-webkit-inner-spin-button,[^}]*input\[type=number\]::-webkit-outer-spin-button\{-webkit-appearance:none;margin:0\}/u,
-      'the inner number input hides visual spinners while retaining number semantics')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-numeric-control \.mse-unit\{[^}]*position:absolute;[^}]*pointer-events:none/u,
-      'units sit over the same full-width control without shifting its value')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-details \.mse-picker-trigger\{[^}]*width:100%;height:32px;min-height:32px;[^}]*box-shadow:none;background:var\(--dsw-alias-bg-module-platform\)/u,
-      'the time picker fills the 32px control row without a second inset outline')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings-advanced>\.mse-disclosure>summary\{min-height:40px;padding-block:8px\}/u,
-      'the two advanced disclosure rows stay compact')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-settings>\.mse-control-list\.mse-settings-advanced\{margin-top:16px;border:0;border-top:0\.5px solid var\(--dsw-alias-border-l2\)/u,
-      'backend model and details override the wide sibling gap with a light divider')
-    assert.match(clientModule.__test.STYLE,
-      /\.mse-overview-actions\{[^}]*justify-content:flex-end/u,
-      'overview edits use one ordinary right-aligned footer')
-    assert.match(clientModule.__test.STYLE,
-      /@container\(max-width:300px\)\{[^}]*mse-settings \.mse-row\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,65%\)/u,
-      'narrow settings keep the label and control on the same row')
-    const narrowOverviewStyle = clientModule.__test.STYLE.slice(
-      clientModule.__test.STYLE.indexOf('@container(max-width:300px)'))
-    assert.match(narrowOverviewStyle,
-      /\.mse-settings\{--mse-control-width:min\(58%,176px\)\}/u,
-      'narrow Overview keeps enough input width for digits and unit')
-    assert.match(narrowOverviewStyle,
-      /\.mse-settings \.mse-settings-value-row\{grid-template-columns:minmax\(0,1fr\) var\(--mse-control-width\)\}/u,
-      'narrow value rows keep the shared control column on one line')
+    const style = clientModule.__test.STYLE
+    assert.doesNotMatch(style, /gradient\(|backdrop-filter|box-shadow|scrollbar-width|::-webkit-scrollbar|overflow(?:-[xy])?:\s*(?:auto|scroll)/iu)
+    for (const size of [16, 24, 32, 40]) assert.ok(style.includes(`--sz-${size}:${size}px`))
+    for (const gap of [0, 4, 8, 12, 16, 24, 32]) assert.ok(style.includes(`--sp-${gap}:${gap}px`))
+    assert.match(style, /--r-group:16px;--r-group-row:max\(0px,calc\(var\(--r-group\) - var\(--sp-4\)\)\)/u)
+    assert.match(style, /--r-ctl:8px;--r-ctl-inner:max\(0px,calc\(var\(--r-ctl\) - var\(--sp-4\)\)\)/u)
+    assert.match(style, /\.mse-control-list\{border:1px solid var\(--line\);padding:var\(--sp-4\);border-radius:var\(--r-group\)/u)
+    assert.match(style, /\.mse-control-list>\*\+\*::before\{[^}]*inset-inline:12px;top:0;height:1px/u)
+    assert.match(style, /\.mse-section-title\{margin:var\(--sp-24\) 0 var\(--sp-8\);font-size:13px;font-weight:600;line-height:20px/u)
+    assert.match(style, /\.mse-settings-value-row \.mse-row-side,[^}]*width:168px/u)
+    assert.match(style, /\.mse-stepper,[^}]*width:100%;height:var\(--sz-32\);[^}]*background:var\(--base\)/u)
+    assert.match(style, /\.mse-stepper\{display:inline-grid;grid-template-columns:var\(--sz-24\) minmax\(72px,1fr\) var\(--sz-24\)/u)
+    assert.match(style, /\.mse-mid\{display:flex;align-items:center;justify-content:center/u)
+    assert.match(style, /\.mse-mid input,[^}]*\.mse-setting-text input\{appearance:textfield;[^}]*text-align:center/u)
+    assert.match(style, /input::-webkit-inner-spin-button,[^}]*input::-webkit-outer-spin-button\{-webkit-appearance:none;margin:0\}/u)
+    assert.match(style, /button:focus-visible,[^}]*outline:2px solid var\(--focus\)/u)
+    assert.match(style, /\.mse-overview-actions,[^}]*justify-content:flex-end/u)
+    const narrow = style.slice(style.indexOf('@container(max-width:440px)'))
+    assert.match(narrow, /\.mse-settings-value-row \.mse-row-side,[^}]*width:144px;max-width:55%/u)
+    assert.match(narrow, /\.mse-stepper\{grid-template-columns:var\(--sz-24\) minmax\(0,1fr\) var\(--sz-24\)/u)
 
     // (1) $mount must receive full contributions; the OLD string form fails like the real host.
     const mounted = []
@@ -1888,7 +1847,33 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       for (let tick = 0; tick < 12; tick += 1) await Promise.resolve() // let the async load settle
       cursor = 0
       const overviewTree = section.Page(props)
-      const overview = JSON.stringify(overviewTree)
+      // Traverse the mounted pages by their real triggers. A stale or missing nested page must fail.
+      const inspectTab = initialTab => {
+        const draw = () => { cursor = 0; return section.Page({ ...props, initialTab }) }
+        const pages = []
+        const visit = (tree, depth) => {
+          assert.ok(depth < 6)
+          pages.push(tree)
+          const rows = []
+          walkUi(tree, node => {
+            assert.ok(!['Menu', 'select', 'details'].includes(node.type))
+            assert.notEqual(node.props.role, 'combobox')
+            if (node.props['data-mse-drill']) rows.push(node)
+          })
+          for (const trigger of rows) {
+            trigger.props.onClick()
+            const child = draw()
+            const page = findUi(child, node => node.props['data-mse-page'])
+            assert.equal(page.props['data-mse-page'], trigger.props['data-mse-drill'])
+            visit(child, depth + 1)
+            findUi(child, node => node.props.className === 'mse-back').props.onClick()
+            assert.equal(Boolean(findUi(draw(), node => node.props.className === 'mse-back')), depth > 0)
+          }
+        }
+        visit(draw(), 0)
+        return pages
+      }
+      const overview = JSON.stringify([overviewTree, ...inspectTab('overview').slice(1)])
       assert.match(overview, /"h1","props":\{"key":"t"\},"children":\["自我进化"\]/u,
         'original title without 精简')
       assert.match(overview, /StateDot/u, 'the native status dot is back')
@@ -1898,8 +1883,8 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.match(overview, /常规|经验|召回|任务|活动|用量\/学习状态/u, 'all six settings tabs')
       assert.match(overview, /演示日总结/u, 'daily summary shows the persisted host data')
       const backlogDisclosure = findUi(overviewTree,
-        node => node.props['data-mse-disclosure'] === 'daily-detail')
-      const backlogSummary = findUi(backlogDisclosure, node => node.type === 'summary')
+        node => node.props['data-mse-drill'] === 'daily-detail')
+      const backlogSummary = findUi(backlogDisclosure, node => node.type === 'button')
       const backlogTitle = findUi(backlogSummary,
         node => node.type === 'span' && node.props.className === 'mse-summary')
       const backlogCount = findUi(backlogSummary,
@@ -1911,8 +1896,8 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.match(overview, /部分完成/u, 'partial-day detail remains available when expanded')
       assert.match(overview, /2026-11-01/u, 'backlog dates remain in the disclosure details')
       const summaryDisclosure = findUi(overviewTree,
-        node => node.props['data-mse-disclosure'] === 'last-summary')
-      const summaryHeader = findUi(summaryDisclosure, node => node.type === 'summary')
+        node => node.props['data-mse-drill'] === 'last-summary')
+      const summaryHeader = findUi(summaryDisclosure, node => node.type === 'button')
       const summaryTitle = findUi(summaryHeader,
         node => node.type === 'span' && node.props.className === 'mse-summary')
       const summaryDate = findUi(summaryHeader,
@@ -1922,23 +1907,27 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.doesNotMatch(overview, /600000|普通纠正何时保存|工作原理/u)
       const input = (tree, label) => findUi(tree, node => node.type === 'Input' && node.props['aria-label'] === label)
       const button = (tree, label) => findUi(tree, node => node.type === 'Button' && node.props['aria-label'] === label)
-      const menu = (tree, id) => findUi(tree, node => node.props['data-mse-picker'] === id)
+      const choice = (tree, id, value) => findUi(findUi(tree, node => node.props['data-mse-choice'] === id),
+        node => node.props['data-value'] === value)
       const render = () => { cursor = 0; return section.Page(props) }
       const pane = findUi(overviewTree, node => node.props.className === 'mse-pane')
-      assert.equal(pane.props.tabIndex, 0, 'the scrollable panel stays keyboard accessible')
-      const hour = menu(overviewTree, 'daily-hour')
-      assert.equal(hour.props.listClassName, 'mse-picker-menu')
-      assert.equal(hour.props.minWidthFromAnchor, true)
-      assert.equal(hour.props.dense, true)
-      assert.deepEqual(hour.props.items.map(item => item.id), Array.from({ length: 24 }, (_, i) => String(i)))
-      hour.props.anchor.props.onClick()
-      const opened = menu(render(), 'daily-hour')
-      const current = opened.props.items.filter(item => item.label?.props?.className === 'mse-picker-current')
-      assert.deepEqual(current.map(item => item.id), [opened.props.selectedId])
-      opened.props.onClose()
-      assert.equal(menu(render(), 'daily-hour').props.open, false)
-      assert.equal(writes.length, 0, 'opening and closing the picker leaves settings untouched')
+      assert.equal(pane.props.tabIndex, 0, 'the content panel stays keyboard accessible')
       const change = (tree, label, value) => input(tree, label).props.onChange({ currentTarget: { value } })
+      const hour = '每日总结时间'
+      assert.equal(input(overviewTree, hour).props.value, '23:00')
+      assert.equal(input(overviewTree, hour).props.placeholder, 'HH:00')
+      for (let i = 0; i < 24; i++) {
+        change(render(), hour, String(i).padStart(2, '0') + ':00')
+        assert.equal(input(render(), hour).props['aria-invalid'], false)
+      }
+      for (const value of ['23:01', '24:00', '9:00', '']) {
+        change(render(), hour, value)
+        assert.equal(input(render(), hour).props['aria-invalid'], true)
+        assert.equal(button(render(), '保存设置').props.disabled, true)
+      }
+      button(render(), '取消修改').props.onClick()
+      assert.equal(input(render(), hour).props.value, '23:00')
+      assert.equal(writes.length, 0, 'editing and cancelling the time leaves settings untouched')
       assert.equal(input(overviewTree, '空闲检查间隔').props.value, '10')
       const recallInput = input(overviewTree, '每轮召回上限')
       assert.ok(recallInput, 'the ordinary settings row uses the host numeric Input')
@@ -1954,7 +1943,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.ok(findUi(overviewTree, node => node.type === 'span' && node.props.className === 'mse-unit'
         && node.children.includes('Token')), 'the field labels the value as Token')
       const idleControl = findUi(overviewTree,
-        node => node.props.className === 'mse-numeric-control'
+        node => node.props.className === 'mse-mid'
           && findUi(node, child => child.type === 'Input' && child.props['aria-label'] === '空闲检查间隔') !== null)
       assert.equal(idleControl.children[0].length, 2,
         'the visible input and unit share one full-width control box')
@@ -1965,30 +1954,35 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         node => node.props.className === 'mse-control-list mse-settings-advanced')
       const settingsFooter = findUi(settingsNode,
         node => node.props.className === 'mse-overview-actions')
+      assert.equal(settingsFooter.props.hidden, true)
       const settingsOrder = []
       walkUi(settingsNode, node => settingsOrder.push(node))
       assert.ok(settingsOrder.indexOf(settingsFooter) > settingsOrder.indexOf(advancedNode),
         'the shared save footer follows all regular and advanced settings')
       change(overviewTree, '空闲检查间隔', '2.5')
+      assert.equal(findUi(render(), node => node.props.className === 'mse-overview-actions').props.hidden, false)
       assert.equal(button(render(), '保存 · 空闲检查间隔'), null,
         'the idle interval no longer has its own save button')
       await button(render(), '保存设置').props.onClick()
-      await menu(render(), 'daily-hour').props.onSelect('9')
+      change(render(), hour, '09:00')
+      await button(render(), '保存设置').props.onClick()
       change(render(), '每轮召回上限', '512')
       assert.equal(button(render(), '保存 · 每轮召回上限'), null,
         'the recall limit no longer has its own save button')
       await button(render(), '保存设置').props.onClick()
+      findUi(render(), node => node.props['data-mse-drill'] === 'background-model').props.onClick()
       change(render(), '服务商 ID', 'test-provider')
       await button(render(), '保存 · 后台模型').props.onClick()
       assert.equal(writes.length, 3, 'a partial model route never writes')
       change(render(), '模型 ID', 'test-model')
-      menu(render(), 'reasoning-effort').props.onSelect('high')
+      choice(render(), 'reasoning-effort', 'high').props.onClick()
       await button(render(), '保存 · 后台模型').props.onClick()
       assert.deepEqual(writes, [
         { wakeIntervalMs: 150_000 }, { dailyHour: 9 }, { maxContextTokens: 512 },
         { modelProvider: 'test-provider', modelId: 'test-model', reasoningEffort: 'high' },
       ])
 
+      findUi(render(), node => node.props.className === 'mse-back').props.onClick()
       settingsSnapshot = { ...settingsSnapshot, value: { ...settingsSnapshot.value, maxContextTokens: 1024 } }
       settingsChanged()
       assert.equal(input(render(), '每轮召回上限').props.value, '1024',
@@ -2098,10 +2092,10 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       refreshButton(overviewTree).props.onClick()
       const refreshing = render()
       assert.equal(refreshButton(refreshing).props.disabled, true, 'one refresh can run at a time')
-      assert.match(JSON.stringify(refreshing), /演示日总结/u, 'refresh keeps the last rendered data')
+      assert.match(JSON.stringify(inspectTab('overview')), /演示日总结/u, 'refresh keeps the last rendered data')
       finishStatus({ ok: false, code: 'temporary_read_failure' })
       for (let tick = 0; tick < 12; tick += 1) await Promise.resolve()
-      const stale = JSON.stringify(render())
+      const stale = JSON.stringify(inspectTab('overview'))
       assert.match(stale, /上次数据/u, 'temporary read failure labels the previous data')
       assert.match(stale, /演示日总结/u, 'temporary read failure does not replace the current panel')
       waitingStatus = null
@@ -2130,14 +2124,20 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       await Promise.all(effectRuns)
       for (let tick = 0; tick < 12; tick += 1) await Promise.resolve()
       cursor = 0
-      const lessons = JSON.stringify(section.Page({ ...props, initialTab: 'lessons' }))
+      const lessons = JSON.stringify(inspectTab('lessons'))
       assert.match(lessons, /改插件必须在源码里修改/u)
       assert.match(lessons, /用户规则/u)
       assert.match(lessons, /全局/u)
       assert.match(lessons, /版本/u)
       assert.match(lessons, /只跑受影响部分/u)
-      assert.match(lessons, /"children":\["类型：全部"\]/u, 'the TYPE trigger shows the prefix visibly')
-      assert.match(lessons, /"children":\["状态：全部"\]/u, 'the STATUS trigger shows the prefix visibly')
+      for (const [key, label] of [['filter-type', '类型'], ['filter-status', '状态']]) {
+        const group = findUi(JSON.parse(lessons), node => node.props['data-mse-choice'] === key)
+        assert.equal(group.props.role, 'radiogroup')
+        assert.equal(group.props['aria-label'], label)
+        assert.deepEqual(group.children[0][0].children, [label])
+        assert.deepEqual(choice(group, key, '').children, ['全部'])
+        assert.equal(choice(group, key, '').props['aria-checked'], true)
+      }
       assert.ok((lessons.match(/class\\"name\\":\\"mse-summary-stack/ug) ?? lessons.match(/mse-summary-stack/g) ?? []).length >= 2,
         'experience summaries stack their meta on a second left-aligned line')
       // MSE17-C: the experiences row drew its meta TWICE (right-side legacy span + the stacked
@@ -2152,10 +2152,10 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         }
         const metasIn = node => { let n = 0; walk(node, x => { if (x?.props?.className === 'mse-meta') n += 1 }); return n }
         const disclosures = []
-        walk(tree, x => { if (x?.type === 'details' && String(x?.props?.className ?? '').includes('mse-disclosure')) disclosures.push(x) })
+        walk(tree, x => { if (x?.type === 'button' && x.props['data-mse-drill']?.startsWith('e-')) disclosures.push(x) })
         assert.ok(disclosures.length >= 2, 'experience rows rendered as disclosures')
         for (const d of disclosures) {
-          const summary = (d.children ?? []).find(x => x?.type === 'summary')
+          const summary = d
           assert.ok(summary, 'disclosure has its summary')
           assert.equal(metasIn(summary), 1, 'exactly one meta span per experience summary (no duplicate right-side meta)')
           assert.ok(JSON.stringify(summary).includes('mse-chevron'), 'the native expand chevron stays')
@@ -2180,11 +2180,11 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       await Promise.all(effectRuns)
       for (let tick = 0; tick < 12; tick += 1) await Promise.resolve()
       cursor = 0
-      const groupedTree = JSON.stringify(section.Page({ ...props, initialTab: 'lessons' }))
+      const groupedTree = JSON.stringify(inspectTab('lessons'))
       assert.match(groupedTree, /相同原文与条件/u)
-      assert.equal((groupedTree.match(/data-mse-disclosure":"group-/gu) ?? []).length, 2)
-      assert.match(groupedTree, /"data-mse-disclosure":"group-cross-JSON"/u)
-      assert.doesNotMatch(groupedTree, /"data-mse-disclosure":"group-cross-CSV"/u)
+      assert.equal((groupedTree.match(/data-mse-drill":"group-/gu) ?? []).length, 2)
+      assert.match(groupedTree, /"data-mse-drill":"group-cross-JSON"/u)
+      assert.doesNotMatch(groupedTree, /"data-mse-drill":"group-cross-CSV"/u)
       assert.match(groupedTree, /只在 JSON 文件导出时/u)
       assert.match(groupedTree, /只在 CSV 文件导出时/u)
       assert.match(groupedTree, /打包候选版时/u)
@@ -2200,7 +2200,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       await Promise.all(effectRuns)
       for (let tick = 0; tick < 12; tick += 1) await Promise.resolve()
       cursor = 0
-      const recallTree = JSON.stringify(section.Page({ ...props, initialTab: 'recall' }))
+      const recallTree = JSON.stringify(inspectTab('recall'))
       assert.match(recallTree, /注入记录/u)
       assert.match(recallTree, /320 Token 估算/u, 'new token receipts show the estimate')
       assert.match(recallTree, /240 B/u, 'older receipts keep their real byte display')
@@ -2217,7 +2217,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       await Promise.all(effectRuns)
       for (let tick = 0; tick < 12; tick += 1) await Promise.resolve()
       cursor = 0
-      const tasksTree = JSON.stringify(section.Page({ ...props, initialTab: 'tasks' }))
+      const tasksTree = JSON.stringify(inspectTab('tasks'))
       assert.match(tasksTree, /后台请求/u)
       assert.match(tasksTree, /纠正提取/u)
       assert.match(tasksTree, /未知费用保留/u)
@@ -2388,23 +2388,20 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.equal(summaryMetricCount, 3,
         'the compact summary bar keeps today, this week and retained values')
       const activityTabs = []
-      walkUi(selected53, node => { if (node?.props?.role === 'tab'
+      walkUi(selected53, node => { if (node?.props?.role === 'radio'
         && String(node.props.id ?? '').startsWith('mse-activity-')) activityTabs.push(node) })
       assert.deepEqual(activityTabs.map(tab => tab.children.join('')), ['每日', '每周', '累计'])
-      assert.equal(activityTabs[0].props['aria-selected'], true)
-      const activityColorMenu = findUi(selected53, node => node?.type === 'Menu'
-        && node?.props?.items?.some(item => item.id === 'violetColor'))
-      assert.ok(activityColorMenu, 'the Usage-inspired palette is available in the activity header')
-      activityColorMenu.props.onSelect('violetColor')
+      assert.equal(activityTabs[0].props['aria-checked'], true)
+      const violet = findUi(selected53, node => node.props['data-color'] === 'violetColor')
+      assert.equal(violet.props.role, 'radio')
+      violet.props.onClick()
       assert.equal(activityColorValues.get('dsh.mse-learning.activity-color.v1'), '#8b6ccf',
         'the palette persists only under MSE renderer-local storage')
       cursor = 0
       const violetTree = section.Page({ ...props, initialTab: 'activity' })
       const chartPanel = findUi(violetTree, node => node?.props?.className === 'mse-activity-chart-panel')
       assert.equal(chartPanel.props.style['--mse-activity-color'], '#8b6ccf')
-      const violetMenu = findUi(violetTree, node => node?.type === 'Menu'
-        && node?.props?.items?.some(item => item.id === 'themeColor'))
-      violetMenu.props.onSelect('themeColor')
+      findUi(violetTree, node => node.props['data-color'] === 'themeColor').props.onClick()
       assert.equal(activityColorValues.has('dsh.mse-learning.activity-color.v1'), false,
         'restoring the theme removes only the MSE renderer-local color preference')
       const activityToday = view.activity.todayDate
@@ -2431,16 +2428,20 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.equal(findUi(blurredTree, node => node?.props?.role === 'tooltip'), null,
         'the date tooltip closes when keyboard focus leaves the cell')
       const activitySelection = findUi(focusedTree,
-        node => node?.props?.['data-mse-disclosure'] === 'activity-selection')
-      assert.equal(activitySelection.props.open, false, 'selected range detail remains a short closed row')
+        node => node?.props?.['data-mse-drill'] === 'activity-selection')
+      assert.equal(findUi(focusedTree, node => node.props.key === 'activity-counts'), null)
       assert.match(JSON.stringify(activitySelection.children), new RegExp(`${activityToday}.*2 条`, 'u'))
-      const activityCounts = findUi(activitySelection, node => node?.props?.key === 'activity-counts')
+      activitySelection.props.onClick()
+      cursor = 0
+      const selectionPage = section.Page({ ...props, initialTab: 'activity' })
+      const activityCounts = findUi(selectionPage, node => node?.props?.key === 'activity-counts')
       const countFacts = []
       walkUi(activityCounts, node => {
         if (node?.type === 'dt' || node?.type === 'dd') countFacts.push([node.type, node.children.join('')])
       })
       assert.deepEqual(countFacts, [['dt', '规则'], ['dd', '1'], ['dt', '经验'], ['dd', '1'],
         ['dt', '总结'], ['dd', '0']])
+      findUi(selectionPage, node => node.props.className === 'mse-back').props.onClick()
       const selectedDate = view.activity.days[362].date
       cells53.find(cell => cell.props['aria-label'].startsWith(`${selectedDate};`)).props.onClick()
       cursor = 0
@@ -2460,8 +2461,11 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         'weekly selection projects the Monday-based week aggregate onto its date cells')
       const selectedWeekTab = findUi(selectedWeekly,
         node => node?.props?.id === 'mse-activity-week-tab')
-      assert.equal(selectedWeekTab.props['aria-selected'], true)
+      assert.equal(selectedWeekTab.props['aria-checked'], true)
+      let focusedMode = -1
+      activityTabs.forEach((node, i) => node.props.ref({ focus() { focusedMode = i } }))
       selectedWeekTab.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+      assert.equal(focusedMode, 2)
       cursor = 0
       const selectedCumulative = section.Page({ ...props, initialTab: 'activity' })
       const cumulativeCell = findUi(selectedCumulative,
@@ -2470,7 +2474,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       assert.equal(cumulativeCell.props['data-display-total'], 183,
         'cumulative view includes beforeWindow but stops at the selected week')
       assert.equal(findUi(selectedCumulative, node => node?.props?.id === 'mse-activity-total-tab')
-        .props['aria-selected'], true, 'arrow keys move the selected segmented tab')
+        .props['aria-checked'], true, 'arrow keys move the selected segmented tab')
 
       const activity54 = { ...view.activity, weeks: [...view.activity.weeks,
         { start: '2026-11-09', days: Array(7).fill(null) }] }
@@ -2499,7 +2503,7 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       await Promise.all(effectRuns)
       for (let tick = 0; tick < 12; tick += 1) await Promise.resolve()
       cursor = 0
-      const usageTree = JSON.stringify(section.Page({ ...props, initialTab: 'usage' }))
+      const usageTree = JSON.stringify(inspectTab('usage'))
       assert.match(usageTree, /纠正提取/u)
       for (const label of ['已保存', '待处理', '提取中']) {
         assert.ok(usageTree.includes(label), `corrections show the clear ${label} stat cell`)
@@ -2531,15 +2535,15 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         const findDecisionDisclosure = node => {
           if (Array.isArray(node)) { for (const kid of node) { const hit = findDecisionDisclosure(kid); if (hit) return hit } return null }
           if (node !== null && typeof node === 'object') {
-            if (node?.props?.['data-mse-disclosure'] === 'corr-decisions') return node
+            if (node?.props?.['data-mse-page'] === 'corr-decisions') return node
             return findDecisionDisclosure(node.children ?? [])
           }
           return null
         }
         const tree = JSON.parse(usageTree)
         const decisionDisclosure = findDecisionDisclosure(tree)
-        assert.ok(decisionDisclosure, 'recent decisions use the existing details disclosure')
-        assert.equal(decisionDisclosure.props.open, false, 'the full decision audit stays collapsed by default')
+        assert.ok(decisionDisclosure, 'recent decisions open in their own page')
+        assert.equal(findDecisionDisclosure(tree[0]), null, 'the full audit stays off the root page')
         let decisionParagraph = null
         const walk = (node, visit) => {
           if (Array.isArray(node)) { for (const kid of node) walk(kid, visit); return }
@@ -2586,7 +2590,9 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
       }
       assert.match(usageTree, /近 24 小时用量/u, 'the 24h audit sits lower but stays complete')
       assert.match(usageTree, /请求总数/u)
-      assert.match(overview, /更多信息/u, 'help stays available in one disclosure')
+      assert.match(overview, /学习库 · [0-9]+ 条/u)
+      assert.match(overview, /后台调用模型可能产生费用/u)
+      assert.match(overview, /更多信息/u, 'additional explanations remain accessible')
       assert.match(overview, /已有经验仍可召回/u)
     } finally {
       globalThis.setInterval = setIntervalReal

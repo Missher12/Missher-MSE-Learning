@@ -2,11 +2,11 @@
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 
-**2.0.1** The daily summary time menu opens at the selected hour. The settings pane hides its side scrollbar and keeps wheel and keyboard scrolling.
+**2.0.2** Filter experiences directly in Self-evolution and press Esc to return from details. Enter the daily summary time on the hour, for example `09:00`. Tested in isolated DSH 0.3.0-rc.1 and rc.2 web profiles.
 
 **2.0.0** shows the current goal, evidence and receipts under Learning Status → Self-improvement. After repeated truncations, MSE can split new batches and reconsider the choice when fresh evidence arrives. You can also select a fixed policy or pause improvements. Your format 6 library, settings and recall budget carry over.
 
-[Download 2.0.1](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.1/missher-dsh-mse-learning-2.0.1.tgz) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.1/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
+[Download 2.0.2](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.2/missher-dsh-mse-learning-2.0.2.tgz) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.2/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
 
 **1.6.8** restores matches missed by some alias searches and isolates returned snapshots from the storage cache. Rust/WASM can read large recall pages. Pause checks and daily review copy fewer fields. The release keeps the format 6 learning library, existing settings and both generations of project manifest checks. [1.6.8 release](https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v1.6.8) · [Validation](VALIDATION.md)
 

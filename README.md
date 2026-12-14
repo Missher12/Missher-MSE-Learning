@@ -2,11 +2,11 @@
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 
-**2.0.1** 设置页的每日总结时间菜单打开时会定位到当前选项。隐藏正文右侧的滚动条后，仍可用滚轮和键盘翻页。
+**2.0.2** 在「自我进化」中直接筛选经验，打开详情后可按 Esc 返回。每日总结时间按整点输入，例如 `09:00`。已在 DSH 0.3.0-rc.1 和 rc.2 的隔离 Web 环境验证。
 
 **2.0.0** 在「自我进化 → 学习状态 → 自我改进」查看当前目标、判断依据和回执。日报多次截断后，MSE 可以对新材料分批处理，并根据后续结果调整。可切换到固定策略或暂停改进。升级沿用学习库格式 6、原配置和召回预算。
 
-[下载 2.0.1 安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.1/missher-dsh-mse-learning-2.0.1.tgz) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.1/docs/RSI-TRIAL.md) · [验证记录](VALIDATION.md)
+[下载 2.0.2 安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.2/missher-dsh-mse-learning-2.0.2.tgz) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.2/docs/RSI-TRIAL.md) · [验证记录](VALIDATION.md)
 
 **1.6.8** 修好部分别名查询漏召回和读取快照串数据的问题。大页召回可由 Rust/WASM 读取，后台检查暂停和整理日报时只取所需字段。继续使用 format 6 学习库，并保留既有设置与两代项目清单防错。 [1.6.8 发布记录](https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v1.6.8) · [验证记录](VALIDATION.md)
 

@@ -5,8 +5,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
   const React = require('react')
   // Keep the host components for keyboard navigation, focus rings and theme tokens.
   const {
-    Button, IconChevronRightOutlineRegular, IconChevronDownOutlineRegular, Input, Menu,
-    SegmentedTabs, StateDot, Switch,
+    Button, IconChevronRightOutlineRegular, Input, StateDot, Switch,
   } = require('@deepseek-ai/dsh-client-ui-primitives')
   const h = React.createElement
   const NS = 'mse-learning'
@@ -39,7 +38,10 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       'MseRebuildControlRequest', 'MseRebuildControlResult')) }
 
   const zh = {
-    settingsTitle: '自我进化', runtimeGroup: '学习', scheduleGroup: '调度与召回',
+    back: '返回', decrease: '减少', increase: '增加', invalidTime: '请输入整点时间，例如 09:00。',
+    more: '模型与详情', info: '更多信息', unsaved: '有未保存的修改', modelUse: '用于复盘和提炼经验',
+    learningHelp: '从纠正和具体失败中提炼经验。', settingsTitle: '自我进化', runtimeGroup: '学习与召回', scheduleGroup: '后台任务',
+    librarySize: '学习库 · {count} 条', budgetHint: '限制经验在每轮对话中占用的上下文。',
     tabOverview: '常规', tabLessons: '经验', tabRecall: '召回', tabTasks: '任务', tabUsage: '学习状态',
     tabActivity: '活动',
     learningCount: '{count} 条在用经验', learningWindow: '按每条经验的当前修订版统计',
@@ -78,12 +80,12 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     storageBusy: '另一进程正在写入，本次写入已跳过。',
     storageWarning: '学习库状态',
     effectiveRunning: '运行中', effectivePaused: '已暂停', effectiveOff: '已关闭',
-    learning: '自动学习', pauseControl: '后台任务',
+    learning: '自动学习', pauseControl: '复盘与总结',
     pause: '暂停', resume: '恢复',
     settingsSaveFailed: '保存失败，请重试。', saveSetting: '保存', cancelSetting: '取消',
     saveSettings: '保存设置', cancelChanges: '取消修改',
     wakeInterval: '空闲检查间隔', minuteUnit: '分钟', invalidWake: '请输入 1–60 分钟。',
-    dailyHour: '每日总结时间', dailyLocalTime: '本机时间，空闲时运行',
+    dailyHour: '每日总结时间', dailyLocalTime: '按本机整点，空闲时运行',
     recallBytes: '每轮召回上限', recallTokenUnit: 'Token',
     recallTokenEstimate: 'Token 估算',
     recallLegacyActive: '旧设置仍生效：{bytes} B（当前字节上限 {effective} B）；保存 Token 值后切换。',
@@ -94,8 +96,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     effortLow: '低', effortMedium: '中', effortHigh: '高',
     invalidModel: '请同时填写服务商 ID 和模型 ID，或将两项留空。',
     modelLimit: '服务商最多 32 字符，模型最多 64 字符。',
-    modelNote: '两项留空时跟随来源会话。后台调用可能计费。',
-    dailySection: '每日总结', moreSection: '更多信息',
+    modelNote: '服务商和模型都留空时，沿用来源会话的模型。',
+    dailySection: '每日总结', costHint: '后台调用模型可能产生费用。',
     moreHow: '关闭或暂停学习后，已有经验仍可召回。',
     entriesSection: '规则与经验',
     filterType: '类型', filterStatus: '状态', allOption: '全部',
@@ -172,7 +174,10 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     daysProcessed: '已处理日', none: '无',
   }
   const en = {
-    settingsTitle: 'Self-evolution', runtimeGroup: 'Learning', scheduleGroup: 'Schedule and recall',
+    back: 'Back', decrease: 'Decrease', increase: 'Increase', invalidTime: 'Enter a whole hour, e.g. 09:00.',
+    more: 'Model and details', info: 'More information', unsaved: 'Unsaved changes', modelUse: 'For reviews and extracting lessons',
+    learningHelp: 'Learn from corrections and specific failures.', settingsTitle: 'Self-evolution', runtimeGroup: 'Learning and recall', scheduleGroup: 'Background tasks',
+    librarySize: 'Library · {count}', budgetHint: 'Limit how much context recalled entries use each turn.',
     tabOverview: 'Overview', tabLessons: 'Lessons', tabRecall: 'Recall', tabTasks: 'Tasks',
     tabUsage: 'Learning', tabActivity: 'Activity', refresh: 'Refresh', loading: 'Loading…',
     learningCount: '{count} active entries', learningWindow: 'Counts use the current revision of each entry',
@@ -188,23 +193,23 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     storageDurability: 'The latest write committed, but durability is unconfirmed.',
     storageBusy: 'Another process is writing. This write was skipped.', storageWarning: 'Memory status',
     effectiveRunning: 'Running', effectivePaused: 'Paused', effectiveOff: 'Off',
-    learning: 'Automatic learning', pauseControl: 'Background work', pause: 'Pause', resume: 'Resume',
+    learning: 'Automatic learning', pauseControl: 'Reviews and summaries', pause: 'Pause', resume: 'Resume',
     settingsSaveFailed: 'Save failed. Try again.', saveSetting: 'Save',
     cancelSetting: 'Cancel', saveSettings: 'Save settings', cancelChanges: 'Cancel changes',
     wakeInterval: 'Idle check interval', minuteUnit: 'min',
     invalidWake: 'Enter 1–60 minutes.', dailyHour: 'Daily summary time',
-    dailyLocalTime: 'Local time, while idle', recallBytes: 'Per-turn recall limit',
+    dailyLocalTime: 'Local time, on the hour when idle', recallBytes: 'Per-turn recall limit',
     recallTokenUnit: 'Token', recallTokenEstimate: 'Token estimate',
     recallLegacyActive: 'The legacy {bytes} B setting remains active (current byte cap {effective} B) until a Token value is saved.',
     recallTokenRange: 'Enter an integer Token budget from 128 to 16384.',
     adaptiveByteEvidence: 'Legacy byte evidence (≤768 B)',
     modelSettings: 'Background model', modelFromSource: 'Source session', modelProvider: 'Provider ID',
-    modelId: 'Model ID', reasoningEffort: 'Reasoning effort', defaultEffort: 'Default',
-    effortLow: 'Low', effortMedium: 'Medium', effortHigh: 'High',
+    modelId: 'Model ID', reasoningEffort: 'Reasoning effort', defaultEffort: 'Auto',
+    effortLow: 'Low', effortMedium: 'Med', effortHigh: 'High',
     invalidModel: 'Enter both IDs or leave both blank.',
     modelLimit: 'Provider IDs are limited to 32 characters, model IDs to 64.',
-    modelNote: 'Leave both IDs blank to use the source session. Background calls may incur charges.',
-    dailySection: 'Daily summary', moreSection: 'Details',
+    modelNote: 'Leave both IDs blank to use the source session model.',
+    dailySection: 'Daily summary', costHint: 'Background model calls may incur charges.',
     moreHow: 'Existing lessons are still recalled when learning is paused or off.',
     entriesSection: 'Rules and lessons',
     filterType: 'Type', filterStatus: 'Status', allOption: 'All', typeRule: 'User rule',
@@ -304,13 +309,15 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
   // Activity chart patterns are adapted from Missher-DSH-Usage-Statistics; all data stays MSE-owned.
   const ACTIVITY_COLOR_KEY = 'dsh.mse-learning.activity-color.v1'
   const ACTIVITY_MODES = ['day', 'week', 'total']
+  // Keep the exact sRGB choices stored by the v1 renderer. The theme option follows DSH.
+  const activityPreset = (...channels) => '#' + channels.map(n => n.toString(16).padStart(2, '0')).join('')
   const ACTIVITY_COLOR_PRESETS = [
     { id: 'themeColor', color: '', label: 'activityThemeColor' },
-    { id: 'violetColor', color: '#8b6ccf', label: 'activityVioletColor' },
-    { id: 'blueColor', color: '#447fcb', label: 'activityBlueColor' },
-    { id: 'tealColor', color: '#369f97', label: 'activityTealColor' },
-    { id: 'amberColor', color: '#c69749', label: 'activityAmberColor' },
-    { id: 'roseColor', color: '#ca758f', label: 'activityRoseColor' },
+    { id: 'violetColor', color: activityPreset(139, 108, 207), label: 'activityVioletColor' },
+    { id: 'blueColor', color: activityPreset(68, 127, 203), label: 'activityBlueColor' },
+    { id: 'tealColor', color: activityPreset(54, 159, 151), label: 'activityTealColor' },
+    { id: 'amberColor', color: activityPreset(198, 151, 73), label: 'activityAmberColor' },
+    { id: 'roseColor', color: activityPreset(202, 117, 143), label: 'activityRoseColor' },
   ]
   function readActivityColor() {
     try {
@@ -389,42 +396,33 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       count: String(day.displayTotal) }
     return template.replace(/\{(date|start|end|count)\}/gu, (_, key) => values[key])
   }
-  function activityColorSwatch(value) {
-    return h('span', { className: 'mse-activity-color-swatch',
-      style: { '--mse-activity-swatch': value || 'var(--dsw-alias-state-business-primary)' },
-      'aria-hidden': true }, [h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' })])
-  }
-  function ActivityColorPicker({ color, onChange, dict }) {
-    const [open, setOpen] = React.useState(false)
+  function ActivityColors({ color, onChange, dict }) {
     const input = React.useRef(null)
     const selected = ACTIVITY_COLOR_PRESETS.find(preset => preset.color === color)
-    return h('div', { className: 'mse-activity-color-control' }, [
-      h(Menu, { open, onClose: () => setOpen(false), portal: true, compact: true,
-        selectedId: selected?.id ?? 'customColor', listClassName: 'mse-activity-color-menu',
-        anchor: h('button', { type: 'button', className: 'mse-activity-color-trigger',
-          'aria-label': dict.activityColorLabel, 'aria-haspopup': 'menu', 'aria-expanded': open,
-          onClick: () => setOpen(value => !value) }, [activityColorSwatch(color),
-          h('span', { key: 'label' }, dict.activityColorMenu),
-          h('svg', { key: 'arrow', viewBox: '0 0 16 16', width: 12, height: 12,
-            fill: 'none', 'aria-hidden': true }, h('path', { d: 'm4 6 4 4 4-4',
-            stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }))]),
-        items: [...ACTIVITY_COLOR_PRESETS.map(preset => ({ id: preset.id,
-          label: dict[preset.label], icon: activityColorSwatch(preset.color) })),
-        { type: 'separator', id: 'custom-separator' },
-        { id: 'customColor', label: dict.activityCustomColor, icon: activityColorSwatch(color) }],
-        onSelect: id => {
-          setOpen(false)
-          if (id === 'customColor') input.current?.click()
-          else {
-            const preset = ACTIVITY_COLOR_PRESETS.find(item => item.id === id)
-            if (preset !== undefined) onChange(preset.color)
-          }
-        } }),
+    const items = [...ACTIVITY_COLOR_PRESETS, { id: 'customColor', label: 'activityCustomColor', color }]
+    const choose = i => {
+      if (i === items.length - 1) input.current?.click()
+      else onChange(items[i].color)
+    }
+    return h('div', { className: 'mse-swatches', role: 'radiogroup', 'aria-label': dict.activityColorLabel }, [
+      ...items.map(({ id, label, color: swatch }, i) => {
+        const custom = id === 'customColor'
+        const active = (selected?.id ?? 'customColor') === id
+        return h('button', { key: id, type: 'button', role: 'radio', 'aria-checked': active,
+          'data-color': id, 'aria-label': dict[label], title: dict[label], tabIndex: active ? 0 : -1,
+          onClick: () => choose(i),
+          onKeyDown: event => navigateChoice(event, i, items.length, n => {
+            if (n < items.length - 1) choose(n)
+          }) }, custom && !active ? '+' : h('span', { style: {
+            background: swatch || 'var(--dsw-alias-brand-primary)' } }))
+      }),
       h('input', { key: 'custom', ref: input, className: 'mse-activity-color-input',
         type: 'color', tabIndex: -1, 'aria-label': dict.activityCustomColor,
-        value: color || '#4d6bfe', onChange: event => onChange(event.currentTarget.value.toLowerCase()) }),
+        value: color || ACTIVITY_COLOR_PRESETS[1].color,
+        onChange: event => onChange(event.currentTarget.value.toLowerCase()) }),
     ])
   }
+
   const TYPE_ZH = { rule: zh.typeRule, lesson: zh.typeLesson, digest: zh.typeDigest }
   const TYPE_EN = { rule: en.typeRule, lesson: en.typeLesson, digest: en.typeDigest }
   const STATUS_ZH = { user_rule: zh.statusActive, pending: '待验证', check_passed: zh.statusActive,
@@ -616,155 +614,133 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
   const atText = at => Number.isFinite(at) ? new Date(at).toLocaleString('zh-CN', { hour12: false }) : '—'
 
   const STYLE = `
-.mse-details{display:flex;flex-direction:column;width:100%;min-width:0;container-type:inline-size;color:var(--dsw-alias-label-primary);font-size:14px;line-height:22px}
-.mse-details *{box-sizing:border-box}
-.mse-details p{margin:0}
-.mse-details[data-mse-surface="settings"]{height:100%;min-height:0}
-.mse-details .mse-toolbar{flex:none;padding:3px 2px 12px}
-.mse-details .mse-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;min-height:36px;margin-bottom:12px}
-.mse-details .mse-heading-title{display:flex;align-items:center;gap:10px;min-width:0}
-.mse-details h1{margin:0;font-size:20px;line-height:28px;font-weight:600;white-space:nowrap}
-.mse-details .mse-status{display:inline-flex;align-items:center;gap:5px;min-width:0;padding:2px 8px;border-radius:999px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
-.mse-details .mse-status span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mse-details .mse-status[data-unavailable="true"]{color:var(--dsw-alias-state-error-primary)}
-.mse-details .mse-heading-action{min-width:64px}
-.mse-details .mse-pane{min-width:0;padding:4px 2px 8px}
-.mse-details .mse-pane:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px;border-radius:8px}
-.mse-details[data-mse-surface="settings"]>.mse-pane{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;overscroll-behavior-y:contain}
-.mse-details[data-mse-surface="settings"]>.mse-pane::-webkit-scrollbar{display:none}
-.mse-details .mse-pane>.mse-section-title:first-child{margin-top:2px}
-.mse-details .mse-panel-message,.mse-details .mse-empty{padding:12px 14px;border-radius:10px;background:var(--dsw-alias-bg-module-platform)}
-.mse-details .mse-empty{color:var(--dsw-alias-label-secondary);font-size:13px}
-.mse-details .mse-panel-message{margin-bottom:12px}
-.mse-details .mse-control-list{border:0;border-radius:0;padding:0;background:transparent}
-.mse-details .mse-settings>.mse-section-title{margin:0 0 4px;font-size:15px;line-height:22px;color:var(--dsw-alias-label-primary);font-weight:600}
-.mse-details .mse-settings>.mse-section-title:first-child{margin-top:0}
-.mse-details .mse-settings>.mse-control-list+.mse-section-title{margin-top:20px}
-.mse-details .mse-settings>.mse-control-list+.mse-control-list{margin-top:24px}
-.mse-details .mse-control-list>.mse-row,.mse-details .mse-control-list>.mse-disclosure>summary{min-height:52px;padding-block:10px}
-.mse-details .mse-control-list>.mse-disclosure:last-child{border-bottom:0}
-.mse-details [data-mse-improvement],.mse-settings{--mse-control-width:min(44%,176px)}
-.mse-details .mse-row { display: flex; gap: 20px; align-items: center; padding: 10px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); min-width: 0; }
-.mse-details .mse-settings .mse-row{gap:12px}
-.mse-details .mse-settings>.mse-control-list>.mse-row{min-height:44px;padding-block:6px}
+.mse-details{
+ --sz-16:16px;--sz-24:24px;--sz-32:32px;--sz-40:40px;
+ --sp-0:0px;--sp-4:4px;--sp-8:8px;--sp-12:12px;--sp-16:16px;--sp-24:24px;--sp-32:32px;
+ --r-group:16px;--r-group-row:max(0px,calc(var(--r-group) - var(--sp-4)));
+ --r-ctl:8px;--r-ctl-inner:max(0px,calc(var(--r-ctl) - var(--sp-4)));
+ --ico-first-label:calc((24px - var(--sz-16)) / 2);
+ --ink:var(--dsw-alias-label-primary);--secondary:var(--dsw-alias-label-secondary);--hint:var(--dsw-alias-label-tertiary);
+ --line:var(--dsw-alias-border-l1);--panel:var(--dsw-alias-bg-layer-1);--base:var(--dsw-alias-bg-module-platform);
+ --hover:var(--dsw-alias-interactive-bg-hover);--focus:var(--dsw-alias-link);
+ color:var(--ink);font:inherit;font-size:14px;line-height:24px;min-width:0;width:100%;container-type:inline-size;overflow-wrap:anywhere
+}
+.mse-details *{box-sizing:border-box;min-width:0}
+.mse-details p,.mse-details h1,.mse-details h2,.mse-details dl,.mse-details dd{margin:0}
+.mse-details button,.mse-details input{font:inherit;color:inherit}
+.mse-details button{border:0;background:transparent;cursor:pointer;padding:0;font-size:13px;line-height:20px}
+.mse-details button:disabled{cursor:default;opacity:.45}
+.mse-details button:focus-visible,.mse-details .mse-pane:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.mse-details [hidden]{display:none!important}
+.mse-details h1{font-size:20px;line-height:32px;font-weight:600;letter-spacing:-.02em}
+.mse-details .mse-heading,.mse-details .mse-heading-title,.mse-details .mse-inline,.mse-details .mse-statline,.mse-details .mse-status,.mse-details .mse-section-title,.mse-details .mse-activity-header{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-8)}
+.mse-details .mse-heading,.mse-details .mse-section-title{justify-content:space-between}
+.mse-details .mse-heading-title{gap:var(--sp-12)}
+.mse-details .mse-status{font-size:12px;line-height:16px;height:var(--sz-24);border-radius:999px;padding:0 var(--sp-8);background:var(--base);color:var(--secondary)}
+.mse-details .mse-toolbar,.mse-details .mse-heading,.mse-details .mse-subpage>h1{margin-bottom:var(--sp-16)}
+.mse-details .mse-heading-action,.mse-details .mse-pause,.mse-details .mse-inline button,.mse-details .mse-section-title button,.mse-details .mse-actions button,.mse-details .mse-settings-actions button,.mse-details .mse-overview-actions button{height:var(--sz-32);padding:0 var(--sp-12);border-radius:var(--r-ctl);font:inherit;font-weight:400;font-size:13px;line-height:20px}
+.mse-details .mse-settings-actions button:last-child,.mse-details .mse-overview-actions button:last-child{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}
+.mse-details .mse-overview-actions,.mse-details .mse-settings-actions{display:flex;align-items:center;justify-content:flex-end;gap:var(--sp-8);flex-wrap:wrap;margin-top:var(--sp-16);padding-top:var(--sp-16);border-top:1px solid var(--line)}
+.mse-details .mse-overview-actions .mse-unit{margin-right:auto}
+.mse-details .mse-section-title{margin:var(--sp-24) 0 var(--sp-8);font-size:13px;font-weight:600;line-height:20px;color:var(--secondary)}
+.mse-details .mse-section-title:first-child{margin-top:0}
+.mse-details .mse-count,.mse-details .mse-library-size,.mse-details .mse-unit,.mse-details .mse-hint,.mse-details .mse-empty,.mse-details .mse-meta,.mse-details .mse-activity-history,.mse-details .mse-panel-message{color:var(--hint);font-weight:400;font-size:12px;line-height:16px}
+.mse-details .mse-count{font-variant-numeric:tabular-nums}
+.mse-details .mse-panel-message,.mse-details .mse-empty,.mse-details .mse-statline{padding:var(--sp-12) 0}
+.mse-details .mse-detail-text{white-space:pre-wrap;margin-bottom:var(--sp-12)}
+.mse-details .mse-error,.mse-details .mse-status[data-unavailable=true]{color:var(--dsw-alias-state-error-primary)}
+.mse-details .mse-hint{margin-top:var(--sp-4)}
+.mse-details .mse-control-list{border:1px solid var(--line);padding:var(--sp-4);border-radius:var(--r-group);background:color-mix(in srgb,var(--base) 45%,var(--panel))}
+.mse-details .mse-row,.mse-details .mse-drill{display:flex;align-items:center;gap:var(--sp-16);padding:var(--sp-12) 0;width:100%;position:relative;text-align:start}
+.mse-details .mse-control-list>:is(.mse-row,.mse-drill){border-radius:var(--r-group-row);padding:var(--sp-8) var(--sp-12);min-height:48px}
+.mse-details .mse-control-list>*+*::before{content:"";position:absolute;inset-inline:12px;top:0;height:1px;background:var(--line)}
+.mse-details .mse-row-main,.mse-details .mse-summary{flex:1;min-width:0}
+.mse-details .mse-row-title,.mse-details .mse-summary{font-size:14px;line-height:24px;font-weight:500;overflow-wrap:anywhere}
+.mse-details .mse-row-side{display:flex;align-items:center;justify-content:flex-end;max-width:55%;gap:var(--sp-8);font-size:13px;line-height:20px}
 .mse-details .mse-row-top{align-items:flex-start}
 .mse-details .mse-row-stacked{display:block}
-.mse-details .mse-row-stacked .mse-row-side{display:flex;flex:initial;width:100%;justify-content:flex-start;flex-wrap:wrap;gap:8px 18px;max-width:100%;margin-top:8px;white-space:normal;overflow-wrap:anywhere}
-.mse-details .mse-row:last-child{border-bottom:none}
-.mse-details .mse-row-main{flex:1;min-width:0}
-.mse-details .mse-row-title{font-weight:400;line-height:22px;overflow-wrap:anywhere}
-.mse-details .mse-hint{font-size:13px;color:var(--dsw-alias-label-secondary);line-height:22px;margin-top:4px;overflow-wrap:anywhere}
-.mse-details .mse-row-side{flex:none;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;font-size:13px}
-.mse-details .mse-settings .mse-row-side{max-width:65%}
-.mse-details .mse-setting-number{width:70px;min-width:0;font-variant-numeric:tabular-nums}
-.mse-details .mse-settings-value-row .mse-row-side{width:var(--mse-control-width);flex:0 0 var(--mse-control-width);max-width:100%}
-.mse-details .mse-numeric-control{position:relative;width:100%;height:32px;min-width:0}
-.mse-details .mse-settings-value-row .mse-numeric-control .mse-setting-number{display:flex;align-items:center;box-sizing:border-box;width:100%;height:32px;min-width:0;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary)}
-.mse-details .mse-settings-value-row .mse-numeric-control .mse-setting-number input[type=number]{display:block;box-sizing:border-box;flex:1 1 auto;width:100%;height:100%;min-width:0;padding-inline:34px;border:0;border-radius:inherit;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums;text-align:center;appearance:textfield}
-.mse-details .mse-settings-value-row .mse-numeric-control .mse-setting-number input[type=number]::-webkit-inner-spin-button,.mse-details .mse-settings-value-row .mse-numeric-control .mse-setting-number input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-.mse-details .mse-numeric-control .mse-unit{position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-50%);pointer-events:none;white-space:nowrap}
-.mse-details .mse-settings-value-row .mse-picker{width:100%}
-.mse-details .mse-settings-advanced .mse-picker,.mse-details .mse-setting-text{width:218px;max-width:100%;min-width:0}
-.mse-details .mse-settings-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
-.mse-details .mse-overview-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px;padding-top:10px;border-top:0.5px solid var(--dsw-alias-border-l2)}
-.mse-details .mse-settings>.mse-control-list.mse-settings-advanced{margin-top:16px;border:0;border-top:0.5px solid var(--dsw-alias-border-l2);padding:8px 0 0}
-.mse-details .mse-settings-advanced>.mse-disclosure>summary{min-height:40px;padding-block:8px}
-.mse-details .mse-settings .mse-detail-body>.mse-hint{margin-top:8px}
-.mse-details .mse-unit{color:var(--dsw-alias-label-tertiary);font-size:12px}
-.mse-details .mse-section-title{margin:20px 0 8px;font-size:15px;line-height:22px;color:var(--dsw-alias-label-primary);font-weight:600;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0}
-.mse-details .mse-count{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);padding-inline:7px;border-radius:8px;background:var(--dsw-alias-bg-module-platform)}
-.mse-details .mse-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-3)}
-.mse-details .mse-metrics>div{padding:10px 12px;min-width:0;overflow-wrap:anywhere}
-.mse-details .mse-metrics>div+div{border-inline-start:1px solid var(--dsw-alias-border-l2)}
-.mse-details .mse-metrics-2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.mse-details .mse-learning-overview{margin-bottom:24px;min-width:0}
-.mse-details .mse-learning-overview>.mse-section-title{margin-top:2px}
-.mse-details .mse-learning-scope{margin:0 0 12px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
-.mse-details .mse-learning-meters{display:grid;gap:12px;margin-bottom:12px}
-.mse-details .mse-learning-meter-label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px;font-size:13px;line-height:20px}
+.mse-details .mse-row-stacked .mse-row-side{max-width:100%;justify-content:flex-start;flex-wrap:wrap}
+.mse-details .mse-drill{align-items:flex-start;gap:var(--sp-8);font-size:14px;line-height:24px}
+.mse-details .mse-drill:hover,.mse-details .mse-back:hover,.mse-details .mse-chips button:hover{background:var(--hover)}
+.mse-details .mse-chevron{flex:none;width:var(--sz-16);height:var(--sz-16);margin-top:var(--ico-first-label);color:var(--hint)}
+.mse-details .mse-meta{display:flex;gap:var(--sp-4) var(--sp-8);flex-wrap:wrap;align-items:center;min-height:24px}
+.mse-details .mse-drill>.mse-meta{max-width:50%;justify-content:flex-end;text-align:right}
+.mse-details .mse-summary-stack{display:flex;flex-direction:column;gap:var(--sp-4)}
+.mse-details .mse-summary-stack .mse-meta{min-height:16px}
+.mse-details .mse-back{display:inline-flex;align-items:center;gap:var(--sp-4);height:var(--sz-32);padding:0 var(--sp-8) 0 0;color:var(--secondary);border-radius:var(--r-ctl);margin-bottom:var(--sp-8)}
+.mse-details .mse-back svg{width:var(--sz-16);height:var(--sz-16);transform:rotate(180deg)}
+.mse-details .mse-pane>:is(.mse-drill,.mse-row),.mse-details .mse-subpage>:is(.mse-drill,.mse-row),.mse-details [data-mse-improvement]>.mse-drill{border-bottom:1px solid var(--line)}
+.mse-details .mse-definition{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:var(--sp-12) var(--sp-16);font-size:13px;line-height:20px;margin:var(--sp-16) 0}
+.mse-details .mse-definition dt{color:var(--secondary)}
+.mse-details .mse-definition dd{text-align:end;font-variant-numeric:tabular-nums}
+.mse-details .mse-definition.mse-left dd{text-align:start;white-space:pre-wrap}
+.mse-details .mse-settings [role=switch]{position:relative;flex:none;width:var(--sz-40);height:var(--sz-24);border-radius:999px;border:0;background:var(--dsw-alias-border-l3)}
+.mse-details .mse-settings [role=switch]>*{display:none}
+.mse-details .mse-settings [role=switch]::after{content:"";position:absolute;inset:4px auto auto 4px;width:var(--sz-16);height:var(--sz-16);border-radius:50%;background:var(--panel)}
+.mse-details .mse-settings [role=switch][aria-checked=true]{background:var(--dsw-alias-brand-primary)}
+.mse-details .mse-settings [role=switch][aria-checked=true]::after{transform:translateX(16px)}
+.mse-details .mse-settings-value-row .mse-row-side,.mse-details .mse-settings.mse-control-list .mse-row-side{width:168px}
+.mse-details .mse-stepper,.mse-details .mse-setting-text{width:100%;height:var(--sz-32);border-radius:var(--r-ctl);background:var(--base);outline:1px solid var(--line);outline-offset:-1px;border:0;padding:var(--sp-4);display:flex;align-items:center}
+.mse-details .mse-stepper{display:inline-grid;grid-template-columns:var(--sz-24) minmax(72px,1fr) var(--sz-24);gap:var(--sp-4)}
+.mse-details .mse-stepper button{width:var(--sz-24);height:var(--sz-24);border-radius:var(--r-ctl-inner);display:grid;place-items:center}
+.mse-details .mse-stepper button:hover:not(:disabled){background:var(--panel)}
+.mse-details .mse-mid{display:flex;align-items:center;justify-content:center;gap:var(--sp-4)}
+.mse-details .mse-mid .mse-setting-number{width:auto;padding:0;border:none;background:transparent;height:var(--sz-24)}
+.mse-details .mse-mid .mse-unit{white-space:nowrap}
+.mse-details .mse-mid input,.mse-details .mse-setting-text input{appearance:textfield;background:transparent;text-align:center;font:inherit;font-size:13px;line-height:20px;height:var(--sz-24);font-variant-numeric:tabular-nums;border:none;padding:0}
+.mse-details .mse-mid input{width:auto;field-sizing:content;min-width:1ch;max-width:100%}
+.mse-details .mse-mid input::-webkit-inner-spin-button,.mse-details .mse-mid input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.mse-details .mse-stepper:focus-within,.mse-details .mse-setting-text:focus-within{outline:2px solid var(--focus)}
+.mse-details .mse-setting-text:has([aria-invalid=true]),.mse-details .mse-stepper:has([aria-invalid=true]){outline:1px solid var(--dsw-alias-state-error-primary)}
+.mse-details .mse-seg,.mse-details .mse-swatches{display:inline-flex;align-items:center;gap:var(--sp-4);height:var(--sz-32);padding:var(--sp-4);max-width:100%;border-radius:var(--r-ctl);background:var(--base);vertical-align:top}
+.mse-details .mse-seg button,.mse-details .mse-swatches button{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-4);border:1px solid transparent;border-radius:var(--r-ctl-inner);height:var(--sz-24);padding:0 var(--sp-12);white-space:nowrap;color:var(--secondary)}
+.mse-details .mse-seg button:hover,.mse-details .mse-swatches button:hover{color:var(--ink)}
+.mse-details .mse-seg button:is([aria-checked=true],[aria-selected=true]),.mse-details .mse-swatches button[aria-checked=true]{color:var(--ink);font-weight:500;background:var(--panel);border-color:var(--dsw-alias-border-l2)}
+.mse-details .mse-row-side .mse-seg{width:100%}
+.mse-details .mse-row-side .mse-seg button{flex:auto;padding:0 var(--sp-4)}
+.mse-details [data-mse-improvement] .mse-row-side{width:max-content;max-width:55%}
+.mse-details .mse-filters,.mse-details .mse-chips{display:flex;gap:var(--sp-8);flex-wrap:wrap;align-items:center}
+.mse-details .mse-filters{display:grid;margin-bottom:var(--sp-8)}
+.mse-details .mse-chips button{height:var(--sz-32);padding:0 var(--sp-12);border:1px solid transparent;border-radius:var(--r-ctl);color:var(--secondary)}
+.mse-details .mse-chips button[aria-checked=true]{background:var(--base);border-color:var(--dsw-alias-border-l2);color:var(--ink);font-weight:500}
+.mse-details .mse-chip-label{font-size:12px;line-height:16px;color:var(--hint);min-width:32px}
+.mse-details .mse-metrics,.mse-details .mse-activity-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:var(--sp-16);margin:0 0 var(--sp-16);padding-bottom:var(--sp-16);border-bottom:1px solid var(--line)}
+.mse-details .mse-metrics-2{grid-template-columns:minmax(max-content,1fr) minmax(0,1fr)}
+.mse-details .stat-item,.mse-details .mse-activity-metric{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:var(--sp-4)}
+.mse-details .stat-item+.stat-item,.mse-details .mse-activity-metric+.mse-activity-metric{border-left:1px solid var(--line);padding-left:var(--sp-16)}
+.mse-details .mse-metric-label,.mse-details .mse-activity-metric dt{color:var(--hint);font-size:12px;line-height:16px}
+.mse-details .mse-metric-value b,.mse-details .mse-activity-metric dd{display:block;width:fit-content;max-width:100%;white-space:nowrap;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.mse-details .mse-learning-overview,[data-mse-improvement]{margin-bottom:var(--sp-24)}
+.mse-details .mse-activity-header{justify-content:space-between;margin-bottom:var(--sp-16)}
+.mse-details .mse-swatches{position:relative}
+.mse-details .mse-swatches button{flex:none;width:var(--sz-24);padding:0;position:relative}
+.mse-details .mse-swatches button span{display:block;width:12px;height:12px;border-radius:2px}
+.mse-details .mse-swatches button:last-of-type{margin-left:var(--sp-8)}
+.mse-details .mse-swatches button:last-of-type::before{content:"";position:absolute;left:-8px;width:1px;height:12px;background:var(--dsw-alias-border-l2)}
+.mse-details .mse-activity-color-input{position:absolute;right:0;width:1px;height:1px;opacity:0;pointer-events:none}
+.mse-details .mse-activity-stage{position:relative}
+.mse-details .mse-activity-tooltip{position:absolute;top:-32px;z-index:1;left:var(--mse-activity-tooltip-x);transform:translateX(-50%);border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:var(--sp-4) var(--sp-8);font-size:12px;line-height:16px;width:max-content;max-width:100%;pointer-events:none}
+.mse-details .mse-activity-tooltip[data-edge=left]{left:0;transform:none}
+.mse-details .mse-activity-tooltip[data-edge=right]{right:0;left:auto;transform:none}
+.mse-details .mse-activity-chart{margin-bottom:var(--sp-16)}
+.mse-details .mse-learning-scope{margin:0 0 var(--sp-12);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px}
+.mse-details .mse-learning-meters{display:grid;gap:var(--sp-12);margin-bottom:var(--sp-12)}
+.mse-details .mse-learning-meter-label{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-8);margin-bottom:var(--sp-4);font-size:13px;line-height:20px}
 .mse-details .mse-learning-value{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary);font-weight:500}
-.mse-details .mse-learning-meter,.mse-details .mse-learning-receipt-bar{display:flex;overflow:hidden;height:6px;border-radius:999px;background:var(--dsw-alias-bg-module-platform)}
+.mse-details .mse-learning-meter,.mse-details .mse-learning-receipt-bar{display:flex;overflow:hidden;height:4px;border-radius:999px;background:var(--dsw-alias-bg-module-platform)}
 .mse-details .mse-learning-meter span{height:100%;border-radius:inherit;background:var(--dsw-alias-label-primary)}
-.mse-details .mse-learning-receipt-bar{gap:2px;margin-bottom:8px}
+.mse-details .mse-learning-receipt-bar{gap:var(--sp-4);margin-bottom:var(--sp-8)}
 .mse-details .mse-learning-receipt-bar span{flex-basis:0}
 .mse-details .mse-learning-receipts [data-outcome="verified"]{background:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
 .mse-details .mse-learning-receipts [data-outcome="failed"]{background:var(--dsw-alias-state-error-primary)}
 .mse-details .mse-learning-receipts [data-outcome="unknown"]{background:var(--dsw-alias-label-tertiary)}
 .mse-details .mse-learning-receipts [data-outcome="unsettled"]{background:var(--dsw-alias-label-primary)}
 .mse-details .mse-learning-receipts [data-outcome="cancelled"]{background:var(--dsw-alias-border-l2)}
-.mse-details .mse-learning-legend,.mse-details .mse-learning-queue{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:0;list-style:none;font-size:12px;line-height:20px}
-.mse-details .mse-learning-queue{margin-bottom:8px;color:var(--dsw-alias-label-secondary)}
-.mse-details .mse-learning-legend li{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-label-secondary)}
-.mse-details .mse-learning-swatch{width:7px;height:7px;border-radius:50%;flex:none}
-.mse-details .mse-statline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:10px 0;font-size:13px;line-height:22px}
-.mse-details .mse-statline b{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums}
-.mse-details .mse-metric-label{font-size:12px;color:var(--dsw-alias-label-secondary);margin-bottom:5px}
-.mse-details .mse-metric-value{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-.mse-details .mse-metric-value b{font-size:20px;line-height:28px;font-weight:500;font-variant-numeric:tabular-nums}
-.mse-details .mse-metric-value span{font-size:12px;color:var(--dsw-alias-label-tertiary)}
-.mse-details .mse-disclosure{border-bottom:0.5px solid var(--dsw-alias-border-l2);min-width:0}
-.mse-details .mse-disclosure>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;padding:11px 0;font-size:14px;line-height:22px}
-.mse-details .mse-disclosure>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px;border-radius:6px}
-.mse-details .mse-summary{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
-.mse-details .mse-meta{flex:none;display:inline-flex;gap:10px;align-items:center;font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary);white-space:normal;flex-wrap:wrap;justify-content:flex-end}
-.mse-details .mse-summary-stack{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
-.mse-details .mse-summary-stack .mse-summary-line{font-size:14px;line-height:22px}
-.mse-details .mse-summary-stack .mse-meta{justify-content:flex-start;width:100%}
-.mse-details .mse-meta>span{white-space:nowrap}
-.mse-details .mse-detail-text{font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);margin-bottom:12px;overflow-wrap:anywhere;white-space:pre-line}
-.mse-details .mse-disclosure>summary::-webkit-details-marker{display:none}
-.mse-details .mse-chevron{width:14px;height:14px;flex:none;color:var(--dsw-alias-label-tertiary)}
-.mse-details .mse-disclosure[open]>summary .mse-chevron{transform:rotate(90deg)}
-.mse-details .mse-detail-body{padding:0 0 16px;min-width:0}
-.mse-details .mse-definition{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:10px 20px;margin:0;font-size:12px;line-height:20px}
-.mse-details .mse-definition dt{color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
-.mse-details .mse-definition dd{margin:0;text-align:right;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary)}
-.mse-details .mse-definition.mse-left dd{text-align:left}
-.mse-details .mse-picker{display:inline-flex;flex:none;min-width:0;max-width:100%}
-.mse-details .mse-picker-trigger{position:relative;width:100%;height:32px;min-height:32px;padding-inline:24px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);box-shadow:none;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font-size:13px}
-.mse-details .mse-picker-trigger[aria-expanded="true"]{border-color:var(--dsw-alias-label-tertiary)}
-.mse-details .mse-picker-label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;font-variant-numeric:tabular-nums}
-.mse-details .mse-picker-chevron{position:absolute;inset-inline-end:8px;width:14px;height:14px;color:var(--dsw-alias-label-secondary);pointer-events:none}
-.mse-details .mse-picker-trigger[aria-expanded="true"] .mse-picker-chevron{transform:rotate(180deg)}
-.mse-details .mse-picker-wide,.mse-details .mse-filters .mse-picker{width:100%}
-/* DSH portals the menu to the document body. Keep its native positioning and checkmark. */
-.mse-picker-menu>[role="presentation"]{max-height:210px;overscroll-behavior-y:contain;font-variant-numeric:tabular-nums;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2) transparent}
-.mse-picker-menu [role="menuitem"]{position:relative;padding-inline:24px;text-align:center}
-.mse-picker-menu [role="menuitem"]>svg{position:absolute;inset-inline-end:8px}
-.mse-picker-menu [role="menuitem"]:has(.mse-picker-current){font-weight:500;background:var(--dsw-alias-bg-module-platform)}
-.mse-details .mse-error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:20px;overflow-wrap:anywhere}
-.mse-details .mse-notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px;min-height:20px;overflow-wrap:anywhere}
-.mse-details .mse-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
-.mse-details .mse-lessons-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px)}
-.mse-details .mse-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
-.mse-details .mse-filters .mse-picker-trigger{padding-inline:22px;font-size:12px}
-.mse-details .mse-activity-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;overflow:hidden;border:0.5px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-3)}
-.mse-details .mse-activity-metric{display:flex;min-width:0;flex-direction:column;align-items:center;padding:8px 6px;text-align:center}
-.mse-details .mse-activity-metric+.mse-activity-metric{border-left:0.5px solid var(--dsw-alias-border-l2)}
-.mse-details .mse-activity-metric dt,.mse-details .mse-activity-metric dd{max-width:100%;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mse-details .mse-activity-metric dd{font-size:14px;line-height:21px;font-weight:500;font-variant-numeric:tabular-nums}
-.mse-details .mse-activity-metric dt{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}
-.mse-details .mse-activity-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0;min-width:0}
-.mse-details .mse-activity-color-control{position:relative;display:flex;min-width:0}
-.mse-details .mse-activity-color-trigger{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:5px 8px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;line-height:16px;cursor:pointer}
-.mse-details .mse-activity-color-trigger:hover,.mse-details .mse-activity-color-trigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.mse-details .mse-activity-color-swatch{display:inline-flex;align-items:center;gap:2px}
-.mse-details .mse-activity-color-swatch i{width:4px;height:11px;border-radius:2px;background:var(--mse-activity-swatch)}
-.mse-details .mse-activity-color-swatch i:first-child{opacity:.35}
-.mse-details .mse-activity-color-swatch i:nth-child(2){opacity:.65}
-.mse-details .mse-activity-color-menu{min-width:176px;border-radius:20px}
-.mse-details .mse-activity-color-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.mse-details .mse-activity-color-trigger:focus-visible,.mse-details .mse-activity-tabs button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
-.mse-details .mse-activity-tabs{display:inline-flex;flex:none;max-width:100%;gap:2px;padding:3px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover)}
-.mse-details .mse-activity-tabs button{min-width:0;min-height:28px;padding:4px 10px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;line-height:18px;white-space:nowrap;cursor:pointer}
-.mse-details .mse-activity-tabs button[aria-selected="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
-.mse-details .mse-activity-chart-panel,.mse-details .mse-activity-chart{width:100%;min-width:0}
-.mse-details .mse-activity-chart{margin:0}
-.mse-details .mse-activity-stage{position:relative;width:100%;min-width:0}
-.mse-details .mse-activity-tooltip{position:absolute;z-index:2;top:-28px;left:var(--mse-activity-tooltip-x);max-width:calc(100% - 8px);overflow:hidden;transform:translateX(-50%);border:0;border-radius:8px;padding:5px 9px;background:var(--dsw-alias-bg-layer-3);box-shadow:var(--dsw-shadow-lv1);color:var(--dsw-alias-label-primary);font-size:11px;line-height:18px;pointer-events:none;text-overflow:ellipsis;white-space:nowrap}
-.mse-details .mse-activity-tooltip[data-edge="left"]{left:0;transform:none}
-.mse-details .mse-activity-tooltip[data-edge="right"]{right:0;left:auto;transform:none}
-.mse-details .mse-activity-grid{display:grid;grid-template-columns:repeat(var(--mse-activity-weeks),minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-flow:column;gap:3px;width:100%;min-width:0}
+.mse-details .mse-learning-legend,.mse-details .mse-learning-queue{display:flex;flex-wrap:wrap;gap:var(--sp-4) var(--sp-16);margin:0;padding:0;list-style:none;font-size:12px;line-height:20px}
+.mse-details .mse-learning-queue{margin-bottom:var(--sp-8);color:var(--dsw-alias-label-secondary)}
+.mse-details .mse-learning-legend li{display:inline-flex;align-items:center;gap:var(--sp-4);color:var(--dsw-alias-label-secondary)}
+.mse-details .mse-learning-swatch{width:8px;height:8px;border-radius:50%;flex:none}
+.mse-details .mse-activity-grid{display:grid;grid-template-columns:repeat(var(--mse-activity-weeks),minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-flow:column;gap:var(--sp-4);width:100%;min-width:0}
 .mse-details .mse-activity-week{display:contents}
 .mse-details .mse-activity-day{display:block;appearance:none;width:100%;height:auto;min-width:0;min-height:0;aspect-ratio:1;padding:0;border:0;border-radius:2px;background:var(--dsw-alias-bg-skeleton);font-size:0;line-height:0;cursor:pointer}
 .mse-details .mse-activity-day[data-level="1"]{background:oklch(from var(--mse-activity-color,var(--dsw-alias-state-business-primary)) .89 calc(c * .35) h)}
@@ -775,39 +751,41 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-activity-day[aria-pressed="true"]{outline:2px solid var(--dsw-alias-label-primary);outline-offset:1px}
 .mse-details .mse-activity-day:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;z-index:1}
 .mse-details .mse-activity-empty{display:block;width:100%;min-width:0;aspect-ratio:1;background:transparent}
-.mse-details .mse-activity-months{display:grid;grid-template-columns:repeat(var(--mse-activity-weeks),minmax(0,1fr));column-gap:3px;width:100%;min-width:0;margin-top:7px;color:var(--dsw-alias-label-tertiary);font-size:9px;line-height:14px;text-align:left}
-.mse-details .mse-activity-months span{min-width:0;overflow:hidden;white-space:nowrap}
+.mse-details .mse-activity-months{display:grid;grid-template-columns:repeat(var(--mse-activity-weeks),minmax(0,1fr));column-gap:var(--sp-4);width:100%;min-width:0;margin-top:var(--sp-8);color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:16px;text-align:left}
+.mse-details .mse-activity-months span{min-width:0;white-space:nowrap}
+.mse-details .mse-activity-months span[data-short]{visibility:hidden}
 .mse-details .mse-activity-months span.mse-activity-month-final{min-width:max-content;overflow:visible;justify-self:end}
-.mse-details .mse-activity-history{margin:0 0 12px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px;overflow-wrap:anywhere}
-@container(max-width:500px){
-.mse-details .mse-lessons-heading{grid-template-columns:minmax(0,1fr)}
+@container(max-width:600px){
+.mse-details .mse-activity-grid,.mse-details .mse-activity-months{gap:0}
+.mse-details .mse-activity-grid .mse-activity-day{border:1px solid transparent;background-clip:padding-box}
+.mse-details .mse-activity-day[aria-pressed="true"]{outline-offset:-1px}
+.mse-details .mse-activity-months span:nth-last-child(2){visibility:hidden}
 }
-@container(max-width:450px){
-.mse-details .mse-row { gap: 12px; padding: 10px 0; }
-.mse-details .mse-settings .mse-row{gap:10px}
-.mse-details .mse-metrics>div{padding:10px}
-.mse-details .mse-disclosure>summary>.mse-meta{max-width:45%}
-.mse-details .mse-meta>span{white-space:normal;overflow-wrap:anywhere}
-.mse-details .mse-definition{grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:8px 12px}
-.mse-details .mse-activity-grid,.mse-details .mse-activity-months{column-gap:2px}
+@container(max-width:440px){
+.mse-details .mse-activity-months span:nth-child(even):not(:last-child){visibility:hidden}
+.mse-details .mse-activity-months span:first-child{visibility:visible}
+.mse-details .mse-activity-day[aria-pressed="true"]{outline-width:1px}
+@container(max-width:344px){
+.mse-details .mse-activity-months span:nth-last-child(3){visibility:hidden}
+}
+.mse-details .mse-seg{gap:0}
+.mse-details .mse-seg button{padding:0 var(--sp-4);font-size:12px}
+.mse-details .mse-nav{height:auto;min-height:var(--sz-32);flex-wrap:wrap}
+.mse-details .mse-settings-value-row .mse-row-side,.mse-details .mse-settings.mse-control-list .mse-row-side{width:144px;max-width:55%}
+.mse-details .mse-stepper{gap:0}
+.mse-details .mse-metrics:not(.mse-metrics-2),.mse-details .mse-activity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mse-details .stat-item:nth-child(odd),.mse-details .mse-activity-metric:nth-child(odd){padding-left:0;border-left:0}
+.mse-details .mse-definition.mse-left{grid-template-columns:minmax(0,1fr);gap:var(--sp-4)}
+.mse-details .mse-definition.mse-left dd{margin-bottom:var(--sp-8)}
 }
 @container(max-width:320px){
-.mse-details .mse-filters{grid-template-columns:minmax(0,1fr)}
+.mse-details .mse-stepper{grid-template-columns:var(--sz-24) minmax(0,1fr) var(--sz-24)}
+.mse-details .mse-row-side .mse-seg button{padding:0}
+.mse-details .mse-chips button{padding:0 var(--sp-8)}
 }
-@container(max-width:300px){
-.mse-details .mse-settings .mse-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,65%);align-items:center;gap:4px 8px}
-.mse-details .mse-settings{--mse-control-width:min(58%,176px)}
-.mse-details .mse-settings .mse-settings-value-row{grid-template-columns:minmax(0,1fr) var(--mse-control-width)}
-.mse-details .mse-settings .mse-row-side{width:100%;max-width:100%;justify-content:flex-end;flex-wrap:wrap;gap:6px}
-.mse-details .mse-settings .mse-settings-value-row .mse-row-side{flex:initial}
-.mse-details .mse-setting-text{width:100%}
-.mse-details .mse-settings .mse-picker{max-width:100%}
-.mse-details .mse-activity-header{flex-wrap:wrap;gap:6px}
-}
-.mse-details input:not([type=checkbox]) { text-align: center; line-height: 30px; }
+
 `
 
-  /** The page's shared primitives — the confirmed design's own shapes (original client). */
   const row = (key, title, hint, side, options = {}) => h('div', { key,
     className: `mse-row${options.top === true ? ' mse-row-top' : ''}${options.stacked === true ? ' mse-row-stacked' : ''}`
       + (typeof options.className === 'string' && options.className !== '' ? ` ${options.className}` : '') }, [
@@ -818,83 +796,132 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     side === null || side === undefined ? null : h('div', { key: 'side', className: 'mse-row-side' },
       Array.isArray(side) ? side.filter(node => node !== null && node !== undefined) : [side]),
   ])
-  const disclosure = (key, title, body, options = {}) => h('details', { key, className: 'mse-disclosure',
-    'data-mse-disclosure': options.id, open: options.open === true,
-    ...(typeof options.onToggle === 'function'
-      ? { onToggle: e => options.onToggle(e?.currentTarget?.open === true || e?.target?.open === true) }
-      : {}) },
-  h('summary', { key: 's' }, [h('span', { key: 't',
-    className: `mse-summary${options.stackMeta === true ? ' mse-summary-stack' : ''}` },
-  options.stackMeta === true ? [h('span', { key: 'x', className: 'mse-summary-line' }, title),
-    options.meta === null || options.meta === undefined ? null : h('span', { key: 'm', className: 'mse-meta' },
-      (Array.isArray(options.meta) ? options.meta.filter(Boolean) : [options.meta])
-        .map((label, index) => h('span', { key: index }, label)))] : title),
-    // MSE17: when the meta line is STACKED under the summary title (experiences page), it must
-    // not ALSO render on the right of the summary — it drew twice and squeezed the summary.
-    // Right-side meta stays for every non-stacked disclosure; the native chevron is untouched.
-    options.stackMeta === true || options.meta === null || options.meta === undefined ? null : h('span', { key: 'm', className: 'mse-meta' },
-      (Array.isArray(options.meta) ? options.meta.filter(Boolean) : [options.meta])
-        .map((label, index) => h('span', { key: index }, label))),
-    h(IconChevronRightOutlineRegular, { key: 'c', className: 'mse-chevron' })]),
-  h('div', { key: 'b', className: 'mse-detail-body' }, body))
   const definition = (key, rows, options = {}) => h('dl', { key,
     className: `mse-definition${options.left === true ? ' mse-left' : ''}` },
   rows.filter(Boolean).flatMap(([label, value], index) => [
     h('dt', { key: `t${index}` }, label),
-    h('dd', { key: `d${index}` }, value),
+    h('dd', { key: `d${index}`, title: typeof value === 'string' ? value : undefined }, value),
   ]))
-  const metric = (label, value, unit) => h('div', { key: label }, [
+  const metric = (label, value, unit) => h('div', { key: label, className: 'stat-item' }, [
     h('div', { key: 'l', className: 'mse-metric-label' }, label),
     h('div', { key: 'v', className: 'mse-metric-value' }, [h('b', { key: 'b' }, String(value)),
       unit ? h('span', { key: 'u' }, unit) : null]),
   ])
 
-  // Stable callback ref so a status refresh won't reset keyboard navigation in an open menu.
-  function revealPickerSelection(label) {
-    const item = label?.closest('[role="menuitem"]')
-    item?.focus({ preventScroll: true })
-    item?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  // One keyboard model for segmented choices, filter chips and the swatch strip.
+  function navigateChoice(event, index, size, pick) {
+    const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? size - 1
+      : delta ? (index + delta + size) % size : null
+    if (next === null) return
+    event.preventDefault()
+    const button = event.currentTarget.parentElement.querySelectorAll('button')[next]
+    button.focus()
+    pick(next)
   }
 
-  function Picker({ label, value, options, onChange, disabled = false, testId = undefined, className = '',
-    prefix = null, triggerProps = {} }) {
-    const [open, setOpen] = React.useState(false)
-    const selected = options.find(option => option.id === value) ?? options[0]
-    const items = options.map(option => ({
-      id: option.id === '' ? '__default' : option.id,
-      label: open && option === selected
-        ? h('span', { className: 'mse-picker-current', ref: revealPickerSelection }, option.label)
-        : option.label,
-    }))
-    return h(Menu, {
-      open, portal: true, dense: true, align: 'end', minWidthFromAnchor: true, listClassName: 'mse-picker-menu',
-      className: `mse-picker ${className}`.trim(),
-      'data-mse-picker': testId,
-      anchor: h(Button, { ...triggerProps, variant: 'outline', size: 'sm', disabled, className: 'mse-picker-trigger',
-        'aria-haspopup': 'menu', 'aria-expanded': open, 'aria-label': label,
-        onClick: () => setOpen(current => !current) }, [
-        h('span', { key: 'l', className: 'mse-picker-label',
-          title: prefix === null ? (selected?.label ?? label) : `${prefix}：${selected?.label ?? label}` },
-        prefix === null ? (selected?.label ?? label) : `${prefix}：${selected?.label ?? label}`),
-        h(IconChevronDownOutlineRegular, { key: 'c', className: 'mse-picker-chevron' }),
+  function Choice({ label, value, options, onChange, disabled, testId, prefix }) {
+    return h('div', { className: prefix ? 'mse-chips' : 'mse-seg', role: 'radiogroup',
+      'aria-label': label, 'data-mse-choice': testId }, [
+      prefix ? h('span', { key: 'label', className: 'mse-chip-label' }, label) : null,
+      ...options.map(({ id, label: text }, i) => h('button', {
+        key: id, type: 'button', role: 'radio', disabled, 'aria-checked': value === id,
+        tabIndex: value === id ? 0 : -1, 'data-value': id, title: text,
+        onClick: () => onChange(id),
+        onKeyDown: e => navigateChoice(e, i, options.length, n => onChange(options[n].id)),
+      }, text)),
+    ])
+  }
+
+  function settingsTabNavigation(tab, onChange, dict, idPrefix = 'mse') {
+    return h('div', { role: 'tablist', 'aria-label': dict.settingsTitle, className: 'mse-seg mse-nav' },
+      TABS.map((id, i) => h('button', { key: id, type: 'button', role: 'tab', id: `${idPrefix}-tab-${id}`,
+        'aria-selected': tab === id, tabIndex: tab === id ? 0 : -1, 'aria-label': tabLabel(id, dict),
+        'aria-controls': `${idPrefix}-pane-${id}`, onClick: () => onChange(id),
+        onKeyDown: e => navigateChoice(e, i, TABS.length, n => onChange(TABS[n])),
+      }, tabLabel(id, dict))))
+  }
+
+  function Stepper({ label, unit, disabled, value, min, max, step, error, description, onEdit, dict }) {
+    const move = sign => {
+      const number = Number(value)
+      const next = Number.isFinite(number) && value !== '' ? number + sign * step : min
+      onEdit(String(Math.min(max, Math.max(min, Number(next.toFixed(6))))))
+    }
+    const adjust = (sign, text) => h('button', { key: sign, type: 'button',
+      disabled: disabled || (value !== '' && (sign < 0 ? Number(value) <= min : Number(value) >= max)),
+      'aria-label': text + ' ' + label, onClick: () => move(sign) }, sign < 0 ? '−' : '+')
+    return h('div', { className: 'mse-stepper' }, [
+      adjust(-1, dict.decrease),
+      h('div', { key: 'value', className: 'mse-mid' }, [
+        h(Input, { key: 'i', type: 'number', min, max, step: step === 1 ? 'any' : 1,
+          inputMode: step === 1 ? 'decimal' : 'numeric', className: 'mse-setting-number',
+          'aria-label': label, 'aria-invalid': error !== null, 'aria-describedby': description, disabled,
+          value, onChange: e => onEdit(e.currentTarget.value) }),
+        h('span', { key: 'u', className: 'mse-unit' }, unit),
       ]),
-      items,
-      selectedId: value === '' ? '__default' : value,
-      onSelect: id => { onChange(id === '__default' ? '' : id); setOpen(false) },
-      onClose: () => setOpen(false),
-    })
+      adjust(1, dict.increase),
+    ])
   }
 
-  function settingsTabNavigation(tab, onChange, dict, compact, idPrefix = 'mse') {
-    if (compact) return h('div', { role: 'tablist', 'aria-label': dict.settingsTitle },
-      h(Picker, { label: tabLabel(tab, dict), value: tab,
-        options: TABS.map(id => ({ id, label: tabLabel(id, dict) })), onChange,
-        testId: 'settings-tabs-compact', className: 'mse-picker-wide',
-        triggerProps: { id: `${idPrefix}-tab-${tab}`, role: 'tab', 'aria-selected': true,
-          'aria-controls': `${idPrefix}-pane-${tab}` } }))
-    return h(SegmentedTabs, { label: dict.settingsTitle, value: tab, onChange,
-      items: TABS.map(id => ({ value: id, id: `${idPrefix}-tab-${id}`, panelId: `${idPrefix}-pane-${id}`,
-        label: tabLabel(id, dict) })) })
+  // Store only IDs so entering a drill page never freezes a form or an earlier remote snapshot.
+  function usePages(dict) {
+    const [path, setPath] = React.useState([])
+    const root = React.useRef(null)
+    const restore = React.useRef(null)
+    const pages = new Map()
+    const current = path.at(-1)
+    const back = () => {
+      restore.current = current
+      setPath(path.slice(0, -1))
+    }
+    React.useEffect(() => {
+      const panel = root.current
+      if (!panel) return
+      const trigger = restore.current
+      restore.current = null
+      const returning = trigger && [...panel.querySelectorAll('[data-mse-drill]')]
+        .find(node => node.dataset.mseDrill === trigger)
+      const target = returning || panel.querySelector('.mse-back') || (trigger && panel.querySelector('[aria-selected=true]'))
+      if (target) {
+        target.focus({ preventScroll: true })
+        target.scrollIntoView({ block: returning ? 'nearest' : 'start', inline: 'nearest' })
+      }
+      if (!current) return
+      const close = event => {
+        if (event.key !== 'Escape' || event.isComposing || !panel.contains(document.activeElement)) return
+        event.preventDefault()
+        event.stopPropagation()
+        back()
+      }
+      window.addEventListener('keydown', close, true)
+      return () => window.removeEventListener('keydown', close, true)
+    }, [path])
+    const drill = (key, title, body, { id = key, meta, stackMeta } = {}) => {
+      pages.set(id, { title, body })
+      const labels = (Array.isArray(meta) ? meta : [meta]).filter(Boolean)
+      const note = labels.length === 0 ? null : h('span', { key: 'meta', className: 'mse-meta' },
+        labels.map((label, i) => h('span', { key: i }, label)))
+      return h('button', { type: 'button', key, className: 'mse-drill', 'data-mse-drill': id,
+        onClick: () => setPath([...path, id]) }, [
+        h('span', { key: 'title', className: stackMeta ? 'mse-summary mse-summary-stack' : 'mse-summary' },
+          stackMeta ? [h('span', { key: 'text' }, title), note] : title),
+        stackMeta ? null : note,
+        h(IconChevronRightOutlineRegular, { key: 'c', className: 'mse-chevron', 'aria-hidden': true }),
+      ])
+    }
+    const page = () => {
+      if (!current) return null
+      const part = pages.get(current)
+      return h('div', { key: current, className: 'mse-subpage', 'data-mse-page': current }, [
+        h('button', { type: 'button', key: 'back', className: 'mse-back', onClick: back }, [
+          h(IconChevronRightOutlineRegular, { key: 'icon', 'aria-hidden': true }), dict.back,
+        ]),
+        h('h1', { key: 'title' }, part?.title ?? dict.statusUnreadable),
+        part?.body,
+      ])
+    }
+    return { root, drill, page, current }
   }
 
   /**
@@ -925,7 +952,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
   const KIND_ZH = { reflect: zh.taskKindReflect, revise: zh.taskKindRevise, digest: zh.taskKindDigest,
     extract: zh.taskKindExtract }
 
-  function LearningOverview({ view, dict, openLessons }) {
+  function LearningOverview({ view, dict, openLessons, drill }) {
     const entries = view.entries ?? []
     let injectedEntries = 0
     let checkedEntries = 0
@@ -987,7 +1014,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         summary(dict.learningInFlight, view.inFlight?.length ?? 0),
       ]),
       receipts.length === 0 ? h('p', { key: 'no-receipts', className: 'mse-learning-scope' }, dict.learningNoReceipts)
-        : disclosure('learning-receipts', dict.learningReceiptTitle,
+        : drill('learning-receipts', dict.learningReceiptTitle,
           h('div', { className: 'mse-learning-receipts' }, [
             h('div', { key: 'bar', className: 'mse-learning-receipt-bar', 'aria-hidden': true },
               outcomes.filter(([outcome]) => counts[outcome] > 0).map(([outcome]) =>
@@ -1074,11 +1101,10 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const surface = props.surface ?? 'settings'
     const idPrefix = surface === 'settings' ? 'mse' : 'mse-bundle'
     const [tab, setTab] = React.useState(props.initialTab ?? 'overview')
-    const [compactTabs, setCompactTabs] = React.useState(false)
-    const tabsHost = React.useRef(null)
+    const { root, drill, page, current } = usePages(dict)
+    const [hourDraft, setHourDraft] = React.useState(null)
     const [reloadToken, setReloadToken] = React.useState(0)
     const [filter, setFilter] = React.useState({ type: '', status: '' })
-    const [openEntry, setOpenEntry] = React.useState(null)
     const [activityMode, setActivityMode] = React.useState('day')
     const [activityDate, setActivityDate] = React.useState(null)
     const [activityColor, setActivityColorState] = React.useState(readActivityColor())
@@ -1100,21 +1126,6 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       setShell(current => ({ ...current, status: 'loading' }))
       setReloadToken(current => current + 1)
     }
-
-    React.useEffect(() => {
-      const node = tabsHost.current
-      if (node === null || node === undefined) return undefined
-      const minTabsWidth = locale === 'en' ? 440 : 376
-      const update = () => setCompactTabs(node.getBoundingClientRect().width < minTabsWidth)
-      update()
-      if (typeof ResizeObserver === 'function') {
-        const observer = new ResizeObserver(update)
-        observer.observe(node)
-        return () => observer.disconnect()
-      }
-      window.addEventListener('resize', update)
-      return () => window.removeEventListener('resize', update)
-    }, [locale])
 
     React.useEffect(() => {
       const mine = generation.current + 1
@@ -1194,10 +1205,12 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       }
     }
     const savedInterval = settings == null ? null : (settings.wakeIntervalMs ?? 600_000)
-    const hasOverviewSettingsDraft = wakeDraft !== null || recallDraft !== null
+    const invalidHour = hourDraft !== null && !/^(?:[01]\d|2[0-3]):00$/u.test(hourDraft)
+    const hasOverviewSettingsDraft = hourDraft !== null || wakeDraft !== null || recallDraft !== null
     const saveOverviewSettings = async () => {
       const values = {}
-      let valid = true
+      let valid = !invalidHour
+      if (hourDraft !== null && !invalidHour) values.dailyHour = Number(hourDraft.slice(0, 2))
       if (wakeDraft !== null) {
         const minutes = Number(wakeDraft)
         if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) {
@@ -1222,6 +1235,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       }
       if (!valid) return false
       if (await mutateSettings(values)) {
+        setHourDraft(null)
         setWakeDraft(null)
         setWakeError(null)
         setRecallDraft(null)
@@ -1277,70 +1291,63 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           dict.recallLegacyActive.replace('{bytes}', String(legacyRecallBytes))
             .replace('{effective}', String(effectiveLegacyRecallBytes)))
         : null
-    const clockChoices = Array.from({ length: 24 }, (_, hour) => ({
-      id: String(hour), label: `${String(hour).padStart(2, '0')}:00`,
-    }))
     const runtimeSettings = tab === 'overview' ? [
-      h('h2', { key: 'runtime-group', className: 'mse-section-title' }, dict.runtimeGroup),
+      h('h2', { key: 'runtime-group', className: 'mse-section-title' }, [
+        dict.runtimeGroup,
+        shell.status === 'ready' && Array.isArray(view?.entries)
+          ? h('span', { key: 'count', className: 'mse-library-size' },
+            dict.librarySize.replace('{count}', String(view.entries.length))) : null,
+      ]),
       h('div', { key: 'learning-settings', className: 'mse-control-list' }, [
-        row('enabled', dict.learning, null,
+        row('enabled', dict.learning, dict.learningHelp,
           h(Switch, { key: 'sw', label: dict.learning, checked: learningOn === true,
             disabled: !canEdit, onChange: setLearning })),
-        row('pause', dict.pauseControl, null,
-          h(Button, { key: 'b', variant: 'outline', size: 'sm', onClick: togglePause,
-            disabled: reading || controlState.status !== 'ready' },
-            controlState.paused === true ? dict.resume : dict.pause)),
+        row('recall-limit', dict.recallBytes, recallHint ?? dict.budgetHint,
+          h(Stepper, { label: dict.recallBytes, unit: dict.recallTokenUnit, dict, disabled: !canEdit,
+            min: RECALL_TOKEN_MIN, max: RECALL_TOKEN_MAX, step: 128, error: recallError,
+            description: recallError !== null ? 'mse-recall-error' : recallTokenLimit === null ? 'mse-recall-hint' : undefined,
+            value: recallDraft ?? (recallTokenLimit === null ? '' : String(recallTokenLimit)),
+            onEdit: value => { setRecallDraft(value); setRecallError(null) } }), { className: 'mse-settings-value-row' }),
       ]),
       h('h2', { key: 'schedule-group', className: 'mse-section-title' }, dict.scheduleGroup),
       h('div', { key: 'schedule-settings', className: 'mse-control-list' }, [
+        row('pause', dict.pauseControl, dict.costHint,
+          h(Button, { key: 'b', variant: 'outline', size: 'sm', className: 'mse-pause', onClick: togglePause,
+            disabled: reading || controlState.status !== 'ready' },
+            controlState.paused === true ? dict.resume : dict.pause)),
         row('wake', dict.wakeInterval, wakeError === null ? null
           : h('span', { id: 'mse-wake-error', className: 'mse-error', role: 'alert' }, wakeError),
-          h('div', { key: 'numeric-control', className: 'mse-numeric-control' }, [
-            h(Input, { key: 'i', type: 'number', min: 1, max: 60, step: 'any', inputMode: 'decimal',
-              className: 'mse-setting-number', 'aria-label': dict.wakeInterval,
-              'aria-invalid': wakeError !== null,
-              'aria-describedby': wakeError !== null ? 'mse-wake-error' : undefined,
-              value: wakeDraft ?? (savedInterval === null ? '' : String(savedInterval / 60_000)),
-              disabled: !canEdit, onChange: event => {
-                setWakeDraft(event.currentTarget.value)
-                setWakeError(null)
-              } }),
-            h('span', { key: 'u', className: 'mse-unit' }, dict.minuteUnit),
-          ]), { className: 'mse-settings-value-row' }),
-        row('daily-hour', dict.dailyHour, null,
-          h(Picker, { label: dict.dailyHour, value: String(settings?.dailyHour ?? 23), options: clockChoices,
-            testId: 'daily-hour', disabled: !canEdit,
-            triggerProps: { title: dict.dailyLocalTime, 'aria-description': dict.dailyLocalTime },
-            onChange: value => mutateSettings({ dailyHour: Number(value) }) }),
+          h(Stepper, { label: dict.wakeInterval, unit: dict.minuteUnit, dict, disabled: !canEdit,
+            min: 1, max: 60, step: 1, error: wakeError, description: wakeError !== null ? 'mse-wake-error' : undefined,
+            value: wakeDraft ?? (savedInterval === null ? '' : String(savedInterval / 60_000)),
+            onEdit: value => { setWakeDraft(value); setWakeError(null) } }), { className: 'mse-settings-value-row' }),
+        row('daily-hour', dict.dailyHour,
+          h('span', { id: `${idPrefix}-hour-tip`, className: invalidHour ? 'mse-error' : undefined,
+            role: invalidHour ? 'alert' : undefined }, invalidHour ? dict.invalidTime : dict.dailyLocalTime),
+          h(Input, { className: 'mse-setting-text', type: 'text', placeholder: 'HH:00',
+            'aria-label': dict.dailyHour, 'aria-invalid': invalidHour, 'aria-describedby': `${idPrefix}-hour-tip`,
+            value: hourDraft ?? (settings == null ? '' : String(settings.dailyHour ?? 23).padStart(2, '0') + ':00'),
+            disabled: !canEdit, onChange: event => setHourDraft(event.currentTarget.value) }),
           { className: 'mse-settings-value-row' }),
-        row('recall-limit', dict.recallBytes, recallHint,
-          h('div', { key: 'numeric-control', className: 'mse-numeric-control' }, [
-            h(Input, { key: 'i', type: 'number', min: RECALL_TOKEN_MIN, max: RECALL_TOKEN_MAX, step: 1,
-              inputMode: 'numeric', className: 'mse-setting-number', 'aria-label': dict.recallBytes,
-              'aria-invalid': recallError !== null,
-              'aria-describedby': recallError !== null ? 'mse-recall-error'
-                : recallTokenLimit === null ? 'mse-recall-hint' : undefined,
-              value: recallDraft ?? (recallTokenLimit === null ? '' : String(recallTokenLimit)),
-              disabled: !canEdit,
-              onChange: event => { setRecallDraft(event.currentTarget.value); setRecallError(null) } }),
-            h('span', { key: 'u', className: 'mse-unit' }, dict.recallTokenUnit),
-          ]), { className: 'mse-settings-value-row' }),
       ]),
+      h('h2', { key: 'more', className: 'mse-section-title' }, dict.more),
       h('div', { key: 'advanced-settings', className: 'mse-control-list mse-settings-advanced' }, [
-        disclosure('background-model', dict.modelSettings, [
+        drill('background-model', dict.modelSettings, [
+          h('div', { key: 'controls', className: 'mse-settings mse-control-list' }, [
           row('provider', dict.modelProvider, null, h(Input, { key: 'i', className: 'mse-setting-text',
             'aria-label': dict.modelProvider, value: model.modelProvider, maxLength: 32,
             disabled: !canEdit, onChange: event => editModel('modelProvider', event.currentTarget.value) })),
           row('model', dict.modelId, null, h(Input, { key: 'i', className: 'mse-setting-text',
             'aria-label': dict.modelId, value: model.modelId, maxLength: 64,
             disabled: !canEdit, onChange: event => editModel('modelId', event.currentTarget.value) })),
-          row('effort', dict.reasoningEffort, null, h(Picker, { label: dict.reasoningEffort,
+          row('effort', dict.reasoningEffort, null, h(Choice, { label: dict.reasoningEffort,
             value: model.reasoningEffort, options: [{ id: '', label: dict.defaultEffort },
               { id: 'low', label: dict.effortLow }, { id: 'medium', label: dict.effortMedium },
               { id: 'high', label: dict.effortHigh }],
             testId: 'reasoning-effort', disabled: !canEdit || model.modelId.trim() === '',
             onChange: value => editModel('reasoningEffort', value) })),
-          h('p', { key: 'note', className: 'mse-hint' }, dict.modelNote),
+          ]),
+          h('p', { key: 'note', className: 'mse-hint' }, [dict.modelNote, ' ', dict.costHint]),
           h('div', { key: 'actions', className: 'mse-settings-actions' }, [
             h(Button, { key: 'cancel', variant: 'ghost', size: 'sm',
               disabled: saving || modelDraft === null,
@@ -1350,14 +1357,19 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           ]),
         ], { id: 'background-model', meta: settings == null ? '—'
           : savedModel.modelProvider && savedModel.modelId ? summaryText(savedModel.modelId, 32) : dict.modelFromSource }),
-        disclosure('more-how', dict.moreSection, h('p', { className: 'mse-hint' }, dict.moreHow),
-          { id: 'more-how' }),
+        drill('more-how', dict.info, [
+          row('learning', dict.learning, dict.moreHow),
+          row('daily', dict.dailyHour, dict.dailyLocalTime),
+          row('model', dict.modelSettings, dict.modelUse + (locale === 'en' ? '. ' : '。') + dict.costHint),
+        ]),
       ]),
-      h('div', { key: 'overview-actions', className: 'mse-overview-actions' }, [
+      h('div', { key: 'overview-actions', className: 'mse-overview-actions', hidden: !hasOverviewSettingsDraft }, [
+        h('span', { key: 'note', className: 'mse-unit' }, dict.unsaved),
         h(Button, { key: 'cancel', variant: 'ghost', size: 'sm',
           'aria-label': dict.cancelChanges,
           disabled: !canEdit || !hasOverviewSettingsDraft,
           onClick: () => {
+            setHourDraft(null)
             setWakeDraft(null)
             setWakeError(null)
             setRecallDraft(null)
@@ -1365,7 +1377,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           } }, dict.cancelChanges),
         h(Button, { key: 'save', variant: 'outline', size: 'sm',
           'aria-label': dict.saveSettings,
-          disabled: !canEdit || !hasOverviewSettingsDraft,
+          disabled: !canEdit || !hasOverviewSettingsDraft || invalidHour,
           onClick: saveOverviewSettings }, dict.saveSettings),
       ]),
     ] : null
@@ -1374,14 +1386,14 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       view?.daily?.lastSummary?.summary || dailyBacklog.length > 0 || dailyPartial.length > 0
         ? h('h2', { key: 'sec', className: 'mse-section-title' }, dict.dailySection) : null,
       view === null || (dailyBacklog.length === 0 && dailyPartial.length === 0) ? null
-        : disclosure('daily-detail', dict.backlogDays,
+        : drill('daily-detail', dict.backlogDays,
           definition('daily-audit', [
             [dict.backlogDays, dailyBacklog.length === 0 ? dict.none : dailyBacklog.join(listSeparator)],
             dailyPartial.length === 0 ? null : [dict.dailyPartialLine,
               dailyPartial.map(item => `${item.day} (${dict.dailyExcludedLine} ${item.excluded})`).join(listSeparator)],
           ], { left: true }), { id: 'daily-detail', meta: String(dailyBacklog.length) }),
       view?.daily?.lastSummary?.summary
-        ? disclosure('summary', dict.lastSummaryLine,
+        ? drill('summary', dict.lastSummaryLine,
           h('p', { className: 'mse-detail-text' }, view.daily.lastSummary.summary),
           { id: 'last-summary', meta: view.daily.lastSummary.day })
         : null,
@@ -1391,7 +1403,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const entries = view?.entries ?? []
     const shown = entries.filter(entry => (filter.type === '' || entry.type === filter.type)
       && (filter.status === '' || (statusLabels[entry.status] ?? entry.status) === filter.status))
-    const renderEntry = (entry, grouped = false) => disclosure(`e-${entry.id}`,
+    const renderEntry = (entry, grouped = false) => drill(`e-${entry.id}`,
       summaryText(grouped ? [entry.applicability,
         entry.exclusions && (locale === 'en' ? 'Except ' : '例外 · ') + entry.exclusions]
         .filter(Boolean).join(' · ') || entry.instruction : entry.instruction, 64),
@@ -1430,8 +1442,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
             `${dict.fixSteps}${colon}${entry.steps.join(locale === 'en' ? '; ' : '；')}`) : null,
         entry.check?.check ? h('p', { key: 'c', className: 'mse-hint' },
           [dict.checkMethod, entry.check.check, entry.check.expected].filter(Boolean).join(' · ')) : null,
-      ]), { id: `e-${entry.id}`, open: openEntry === entry.id,
-        onToggle: open => setOpenEntry(open ? entry.id : null), stackMeta: true,
+      ]), { id: `e-${entry.id}`, stackMeta: true,
         meta: [typeLabels[entry.type] ?? entry.type, statusLabels[entry.status] ?? entry.status,
           entry.guard ? dict.modeGuard : null,
           entry.visibility === 'scoped' ? dict.scopeScoped : dict.scopeGlobal,
@@ -1455,10 +1466,10 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           const title = singletons.has(first.id) ? first.instruction
             : locale === 'en' ? first.tidy.labelEn : first.tidy.label
           const details = groupBy(rows, row => row.tidy.exact).map(duplicates => duplicates.length === 1
-            ? renderEntry(duplicates[0], true) : disclosure('copies-' + duplicates[0].id,
+            ? renderEntry(duplicates[0], true) : drill('copies-' + duplicates[0].id,
               locale === 'en' ? 'Identical conditions' : '相同原文与条件', duplicates.map(row => renderEntry(row, true)),
               { meta: String(duplicates.length) }))
-          return disclosure('group-' + first.id, title, details, { id: 'group-' + first.id,
+          return drill('group-' + first.id, title, details, { id: 'group-' + first.id,
             meta: [first.visibility === 'scoped' ? dict.scopeScoped : dict.scopeGlobal,
               first.scopeHash, first.environmentHash, String(rows.length)].filter(Boolean).join(' · ') })
         })
@@ -1470,19 +1481,19 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           h('span', { key: 'count', className: 'mse-count' },
             filter.type || filter.status ? `${shown.length}/${entries.length}` : String(entries.length)),
         ]),
-        h('div', { key: 'f', className: 'mse-filters' }, [
-          h(Picker, { key: 'type', label: dict.filterType, prefix: dict.filterType,
+      ]),
+      h('div', { key: 'f', className: 'mse-filters' }, [
+          h(Choice, { key: 'type', label: dict.filterType, prefix: dict.filterType,
             value: filter.type, testId: 'filter-type',
             options: [{ id: '', label: dict.allOption },
               ...Object.entries(typeLabels).map(([id, label]) => ({ id, label }))],
             onChange: value => setFilter(current => ({ ...current, type: value })) }),
-          h(Picker, { key: 'status', label: dict.filterStatus, prefix: dict.filterStatus,
+          h(Choice, { key: 'status', label: dict.filterStatus, prefix: dict.filterStatus,
             value: filter.status, testId: 'filter-status',
             options: [{ id: '', label: dict.allOption },
               ...[dict.statusActive, dict.statusSuperseded, statusLabels.pending, statusLabels.needs_revision]
                 .map(label => ({ id: label, label }))],
             onChange: value => setFilter(current => ({ ...current, status: value })) }),
-        ]),
       ]),
       shown.length === 0 ? h('p', { key: 'ne', className: 'mse-empty' }, dict.noEntries)
         : renderFamilies(),
@@ -1534,7 +1545,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       const replay = policy.replay ?? {}
       const source = ready.sourceAdmitted === true ? dict.adaptiveSourceYes
         : ready.sourceAdmitted === false ? dict.adaptiveSourceNo : dict.adaptiveSourceUnknown
-      return disclosure(`adaptive-${policy.id}`, `${policy.entryId?.slice(4, 12) ?? '—'} · v${policy.version}`,
+      return drill(`adaptive-${policy.id}`, `${policy.entryId?.slice(4, 12) ?? '—'} · v${policy.version}`,
         definition('readiness', [
           [dict.adaptiveGain, legacy ? '—' : `${ready.independentGains ?? 0}/2`],
           [dict.adaptiveControl, legacy ? '—' : `${ready.independentControls ?? 0}/2`],
@@ -1559,9 +1570,9 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       ]),
       adaptivePolicies.length === 0 ? h('p', { key: 'adaptive-empty', className: 'mse-empty' }, dict.adaptiveNoCandidates)
         : adaptivePolicies.slice(0, 8).map(adaptiveCandidateRow),
-      recall.length === 0 ? null : disclosure('recall-history',
+      recall.length === 0 ? null : drill('recall-history',
         `${dict.recallSection} · ${recall.length}`,
-        recall.map(item => disclosure(`r-${item.at}`,
+        recall.map((item, index) => drill(`r-${item.at}-${index}`,
           `${dateText(item.at)} · ${dict.offeredVersions} ${item.offered.length}`,
           definition('d', item.offered.map(o => {
             const known = entries.find(entry => entry.id === o.id && entry.version === o.version)
@@ -1572,13 +1583,13 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           }).concat(item.tidyComparison ? [[locale === 'en' ? 'Text estimate for saved offers' : '原回执文字估算',
             locale === 'en' ? `${item.tidyComparison.offers} → ${item.tidyComparison.retained} lines`
               : `${item.tidyComparison.offers} 行 → ${item.tidyComparison.retained} 行`]] : []), { left: true }),
-          { id: `r-${item.at}`,
+          { id: `r-${item.at}-${index}`,
             meta: [item.settled ? dict.settledYes : dict.settledNo,
               item.outcome === null ? dict.outcomeUnknown : (outcomeLabels[item.outcome] ?? item.outcome),
               item.budgetUnit === 'dsh-memory-estimated-tokens-v1'
                 ? `${item.contextTokens} ${dict.recallTokenEstimate}` : `${item.bytes} B`] })), { id: 'recall-history' }),
       (view.recallStrategy?.adaptive?.decisions ?? []).length === 0 ? null
-        : disclosure('rsi-decisions', `${dict.rsiPersisted} · ${view.recallStrategy.adaptive.decisions.length}`,
+        : drill('rsi-decisions', `${dict.rsiPersisted} · ${view.recallStrategy.adaptive.decisions.length}`,
           view.recallStrategy.adaptive.decisions.slice(0, 8).map((item, index) => row(
             `rsi-decision-${index}`, resultLabels[item.result] ?? dict.rsiResultUnknown,
             `${rsiReasonLabels[item.reason] ?? (locale === 'en' ? 'Other decision' : '其他决定')} · `
@@ -1586,7 +1597,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
               + `${item.entryId ? `${locale === 'en' ? 'Target' : '目标'} ${item.entryId}` : (locale === 'en' ? 'No target ID' : '无目标标识')}${Number.isSafeInteger(item.version) ? ` · v${item.version}` : ''}`,
             dateText(item.at), { top: true })), { id: 'rsi-decisions' }),
       (view.rsiDiagnostics?.recent ?? []).length === 0 ? null
-        : disclosure('rsi-runtime', `${dict.rsiRuntime} · ${view.rsiDiagnostics.recent.length}`,
+        : drill('rsi-runtime', `${dict.rsiRuntime} · ${view.rsiDiagnostics.recent.length}`,
           view.rsiDiagnostics.recent.slice(0, 8).map((item, index) => row(
             `rsi-runtime-${index}`,
             `${stageLabels[item.stage] ?? dict.rsiStageSettled} · ${rsiReasonLabels[item.reason] ?? (locale === 'en' ? 'Other event' : '其他记录')}`,
@@ -1603,7 +1614,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const tasks = view?.tasks ?? []
     const tasksPanel = tab === 'tasks' && view !== null ? h(React.Fragment, { key: 'tasks' }, [
       h('h2', { key: 'sec', className: 'mse-section-title' }, dict.tasksSection),
-      h('div', { key: 'm', className: 'mse-metrics mse-metrics-2' }, [
+      h('div', { key: 'm', className: 'stat-strip mse-metrics mse-metrics-2' }, [
         metric(dict.inFlightNow, String((view.inFlight ?? []).length)),
         metric(dict.unknownCostHeld, String((view.unknownCostHeld ?? []).length)),
       ]),
@@ -1611,7 +1622,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         h('span', { key: 'l' }, dict.waitReasonLine),
         h('b', { key: 'v' }, waitLabels[view.daily?.waitReason ?? null] ?? view.daily?.waitReason ?? '—')]),
       tasks.length === 0 ? h('p', { key: 'nt', className: 'mse-empty' }, dict.noTasks)
-        : tasks.map(item => disclosure(`t-${item.ticket}`,
+        : tasks.map(item => drill(`t-${item.ticket}`,
           `${kindLabels[item.kind] ?? item.kind} · ${dateText(item.at)}`,
           h(React.Fragment, null, [
             definition('d', [
@@ -1641,7 +1652,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
               item.settled && item.terminal !== null
                 ? (reasonLabels[item.terminal] ?? terminalLabel(item.terminal) ?? '') : null]
               .filter(label => label !== null && label !== '') })),
-      disclosure('retry-guide', dict.retryGuide, h('p', { className: 'mse-hint' }, dict.tasksHint),
+      drill('retry-guide', dict.retryGuide, h('p', { className: 'mse-hint' }, dict.tasksHint),
         { id: 'retry-guide' }),
     ]) : null
 
@@ -1697,6 +1708,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         priorMonth = month
       })
       const months = monthPositions.map((position, index) => h('span', { key: position.key,
+        'data-short': monthPositions[index + 1]?.start - position.start < 3 ? true : undefined,
         className: index === monthPositions.length - 1 ? 'mse-activity-month-final' : undefined,
         style: { gridColumn: `${position.start} / ${monthPositions[index + 1]?.start
           ?? activity.weeks.length + 1}` } }, position.label))
@@ -1738,22 +1750,22 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       const tabs = ACTIVITY_MODES.map((mode, index) => {
         const label = mode === 'day' ? dict.activityDay
           : mode === 'week' ? dict.activityWeekMode : dict.activityTotal
-        return h('button', { key: mode, id: `${idPrefix}-activity-${mode}-tab`, type: 'button', role: 'tab',
-          'aria-selected': activityMode === mode, 'aria-controls': `${idPrefix}-activity-panel`,
+        return h('button', { key: mode, id: `${idPrefix}-activity-${mode}-tab`, type: 'button', role: 'radio',
+          'aria-checked': activityMode === mode, 'aria-controls': `${idPrefix}-activity-panel`,
           tabIndex: activityMode === mode ? 0 : -1, ref: node => { activityTabRefs.current[index] = node },
           onClick: () => updateActivityMode(mode), onKeyDown: event => onActivityModeKey(event, index) }, label)
       })
       return h(React.Fragment, null, [
         h('dl', { key: 'metrics', className: 'mse-activity-summary' }, summary),
         h('div', { key: 'header', className: 'mse-activity-header' }, [
-          h(ActivityColorPicker, { key: 'color', color: activityColor, onChange: updateActivityColor, dict }),
-          h('div', { key: 'tabs', className: 'mse-activity-tabs', role: 'tablist',
+          h(ActivityColors, { key: 'color', color: activityColor, onChange: updateActivityColor, dict }),
+          h('div', { key: 'tabs', className: 'mse-seg mse-activity-tabs', role: 'radiogroup',
             'aria-label': dict.activityTitle }, tabs),
         ]),
         h('div', { key: 'chart-panel', id: `${idPrefix}-activity-panel`,
-          className: 'mse-activity-chart-panel', role: 'tabpanel',
+          className: 'mse-activity-chart-panel', role: 'group',
           'aria-labelledby': `${idPrefix}-activity-${activityMode}-tab`,
-          style: { '--mse-activity-color': activityColor || 'var(--dsw-alias-state-business-primary)' } }, [
+          style: { '--mse-activity-color': activityColor || 'var(--dsw-alias-brand-primary)' } }, [
           h('div', { key: 'chart', className: 'mse-activity-chart',
             style: { '--mse-activity-weeks': activity.weeks.length } }, [
             h('div', { key: 'stage', className: 'mse-activity-stage',
@@ -1767,8 +1779,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
             h('div', { key: 'months', className: 'mse-activity-months', 'aria-hidden': true }, months),
           ]),
         ]),
-        disclosure('activity-selection', selectedActivitySummary, detail, { id: 'activity-selection' }),
-        disclosure('activity-details', dict.activityDetails, h(React.Fragment, null, [
+        drill('activity-selection', selectedActivitySummary, detail, { id: 'activity-selection' }),
+        drill('activity-details', dict.activityDetails, h(React.Fragment, null, [
           h('p', { key: 'policy', className: 'mse-activity-history' }, dict.activityHistoryNote),
           definition('activity-meta', [
             [dict.activityImported, String(activity.imported)],
@@ -1800,12 +1812,12 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     ].join(' · ')
     const preflightSummary = !workflow
       || (!workflow.candidates.length && workflow.currentWeek.opportunities + workflow.previousWeek.opportunities === 0) ? null
-      : disclosure('workflow-checks', workflowLabel('自动防错', 'Adaptive preflight'), [
+      : drill('workflow-checks', workflowLabel('自动防错', 'Adaptive preflight'), [
         definition('workflow-weeks', [
           [workflowLabel('本周', 'This week'), workflowWeek(workflow.currentWeek)],
           [workflowLabel('上周', 'Last week'), workflowWeek(workflow.previousWeek)],
         ], { left: true }),
-        ...workflow.candidates.map(candidate => disclosure(`workflow-${candidate.id}`,
+        ...workflow.candidates.map(candidate => drill(`workflow-${candidate.id}`,
           candidate.mode === 'legacy' ? `package.json · ${candidate.id}`
             : `package.json · v${candidate.generation} · ${candidate.id.slice(0, 6)}`,
           definition('workflow-replay', candidate.mode === 'legacy'
@@ -1864,9 +1876,9 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         h('div', { key: 'mode', className: 'mse-control-list' }, [
           row('mode', label, l('暂停后保留普通学习，停止提案、自动精简重试和新拆批。',
             'Pausing keeps regular learning on and stops proposals, short retries and new splits.'),
-          h(Picker, { label, testId: 'improvement-mode', value: settings?.improvementMode ?? loop.mode,
-            options: [{ id: 'adaptive', label: l('自适应', 'Adaptive') }, { id: 'fixed', label: l('固定策略', 'Fixed') },
-              { id: 'paused', label: l('暂停改进', 'Paused') }], disabled: !canEdit,
+          h(Choice, { label, testId: 'improvement-mode', value: settings?.improvementMode ?? loop.mode,
+            options: [{ id: 'adaptive', label: l('自适应', 'Auto') }, { id: 'fixed', label: l('固定', 'Fixed') },
+              { id: 'paused', label: l('暂停', 'Paused') }], disabled: !canEdit,
             onChange: async value => { if (await mutateSettings({ improvementMode: value })) reloadStatus() } }),
           { className: 'mse-settings-value-row' }),
         ]),
@@ -1878,7 +1890,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
             && [l('上次等待', 'Last wait'), waitLabels[view.daily.waitReason]],
           loop.limits?.deferred > 0 && [l('暂缓重试', 'Retries on hold'), count(l('连续两次未改善，已暂缓', 'Held after two failed retries'), loop.limits.deferred)],
         ], { left: true }),
-        disclosure('evidence', l('判断依据与回执', 'Evidence and receipts'), [
+        drill('evidence', l('判断依据与回执', 'Evidence and receipts'), [
           definition('proof', [
             [l('策略', 'Policy'), l(policy.reason, loop.mode === 'fixed' ? 'Fixed priority. History retained.'
               : loop.mode === 'paused' ? 'Paused. History retained.' : policy.changed
@@ -1909,20 +1921,20 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       ])
     })()
     const usagePanel = tab === 'usage' && view !== null ? h(React.Fragment, { key: 'usage' }, [
-      view.storage?.available === false ? null : h(LearningOverview, { key: 'learning', view, dict,
+      view.storage?.available === false ? null : LearningOverview({ view, dict, drill,
         openLessons: () => setTab('lessons') }),
       improvementPanel,
       preflightSummary,
       h('h2', { key: 'sec', className: 'mse-section-title' }, dict.correctionsSection),
-      corrections === null ? null : h('div', { key: 'm', className: 'mse-metrics' }, [
+      corrections === null ? null : h('div', { key: 'm', className: 'stat-strip mse-metrics' }, [
           metric(dict.saved, String(corrections.saved)),
           metric(dict.pendingCorr, String(corrections.pending)),
           metric(dict.dispatchedCorr, String(corrections.dispatched)),
         ]),
-      disclosure('corr-full', dict.correctionsFullTitle, h('p', { className: 'mse-detail-text' },
+      drill('corr-full', dict.correctionsFullTitle, h('p', { className: 'mse-detail-text' },
         dict.correctionsFull), { id: 'corr-full' }),
       ignoredRecent.length === 0 ? null
-        : disclosure('corr-ignored', `${dict.ignoredReasons} · ${ignoredRecent.length}`,
+        : drill('corr-ignored', `${dict.ignoredReasons} · ${ignoredRecent.length}`,
           definition('ignored', ignoredRecent.map(item => [
             reasonLabels[item.reason] ?? item.reason, dateText(item.at),
           ]), { left: true }), { id: 'corr-ignored' }),
@@ -1930,7 +1942,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         // Real React children: the decision <span>s must NEVER be interpolated into a
         // template string (that is the rc.3 [object Object] defect). The text prefix and the
         // separators are strings; every decision is an element child.
-        : disclosure('corr-decisions', `${dict.correctionsDecision} · ${recentDecisions.length}`,
+        : drill('corr-decisions', `${dict.correctionsDecision} · ${recentDecisions.length}`,
           h('p', { className: 'mse-hint' }, [
           ...recentDecisions.flatMap((row, rowIndex) => [
             ...(rowIndex === 0 ? [] : [' ｜ ']),
@@ -1952,7 +1964,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
             ]),
           ]),
         ]), { id: 'corr-decisions' }),
-      view.collection === undefined ? null : disclosure('coll-scope', dict.collectionScopeTitle,
+      view.collection === undefined ? null : drill('coll-scope', dict.collectionScopeTitle,
         definition('collection', [
           [dict.collectionWorkspaces, view.collection.workspaces ?? dict.collectionUnknown],
           [dict.collectionSkipped, view.collection.skipped.length === 0 ? dict.collectionNone
@@ -1964,7 +1976,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           // headline). Full-width ordinary information rows on the page's EXISTING styles: the
           // #short-id and v1→停用 at normal body size (mse-row-title), reason and time on the
           // second line in muted small text (mse-hint), kept in the existing disclosure.
-          : disclosure('recent-revisions', `${dict.revisionsSection} · ${view.revisions.length}`,
+          : drill('recent-revisions', `${dict.revisionsSection} · ${view.revisions.length}`,
             view.revisions.map(item => h('div', { key: `rv-${item.id}`, className: 'mse-row mse-row-stacked' },
               h('div', { key: 'm', className: 'mse-row-main' }, [
                 h('div', { key: 't', className: 'mse-row-title' },
@@ -1974,14 +1986,14 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
                   `${reasonLabels[item.reason] ?? item.reason ?? ''} · ${dateText(item.at)}`),
               ]))), { id: 'recent-revisions' }),
       h('h2', { key: 'sec2', className: 'mse-section-title' }, dict.dailyState),
-      h('div', { key: 'daily', className: 'mse-metrics mse-metrics-2' }, [
+      h('div', { key: 'daily', className: 'stat-strip mse-metrics mse-metrics-2' }, [
         metric(dict.lastDoneDay, view.daily?.lastDoneDay ?? '—'),
         metric(dict.backlogDays, String((view.daily?.backlog ?? []).length)),
       ]),
       dailyPartial.length === 0 ? null : row('daily-partial', dict.dailyPartialLine,
         `${dailyPartial.length}${locale === 'en' ? ' days' : ' 日'}`, null),
       (view.daily?.backlog ?? []).length === 0 && processedDays.length === 0 ? null
-        : disclosure('daily-history', `${dict.daysProcessed} · ${processedDays.length}`,
+        : drill('daily-history', `${dict.daysProcessed} · ${processedDays.length}`,
           definition('daily-history-data', [
             [dict.backlogDays, (view.daily?.backlog ?? []).length === 0 ? dict.none
               : view.daily.backlog.join(listSeparator)],
@@ -1991,12 +2003,12 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
               dailyPartial.map(item => `${item.day} (${dict.dailyExcludedLine} ${item.excluded})`).join(listSeparator)],
           ], { left: true }), { id: 'daily-history' }),
       h('h2', { key: 'sec3', className: 'mse-section-title' }, dict.usageAuditSection),
-      usage === null ? null : h('div', { key: 'm2', className: 'mse-metrics' }, [
+      usage === null ? null : h('div', { key: 'm2', className: 'stat-strip mse-metrics' }, [
         metric(dict.usageCalls, String(sum('calls'))),
         metric(dict.usageTokens, String(sum('knownTokens'))),
         metric(dict.usageUnknownCost, String(sum('unknownCost'))),
       ]),
-      usage === null ? null : disclosure('usage-kinds',
+      usage === null ? null : drill('usage-kinds',
         `${dict.usageTotalRequests}: ${usage?.total ?? 0} / ${usage?.settled ?? 0}`,
         h('div', { className: 'mse-row-main' }, [
           definition('d', Object.entries(usage.byKind).map(([kind, bucket]) => [
@@ -2006,8 +2018,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           ]), { left: true })]), { id: 'usage-kinds' }),
     ]) : null
 
-    const tabs = h('div', { key: 'tabs', ref: tabsHost, className: 'mse-tabs-host' },
-      settingsTabNavigation(tab, setTab, dict, compactTabs, idPrefix))
+    const tabs = h('div', { key: 'tabs', className: 'mse-tabs-host' },
+      settingsTabNavigation(tab, setTab, dict, idPrefix))
     const body = tab === 'overview' ? overviewPanel : tab === 'lessons' ? lessonsPanel
       : tab === 'recall' ? recallPanel : tab === 'tasks' ? tasksPanel
         : tab === 'activity' ? activityPanel : usagePanel
@@ -2015,8 +2027,9 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       : view === null ? dict.loading : effectiveStatus
     const storageNotice = view?.storage?.reason
       ? (storageReasonLabels[view.storage.reason] ?? dict.storageWarning) : null
-    return h('section', { className: 'mse-details', 'data-mse-details': 'page', 'data-mse-surface': surface }, [
-      h('div', { key: 'toolbar', className: 'mse-toolbar' }, [
+    const subpage = page()
+    return h('section', { ref: root, className: 'mse-details', 'data-mse-details': 'page', 'data-mse-surface': surface }, [
+      current ? null : h('div', { key: 'toolbar', className: 'mse-toolbar' }, [
         h('div', { key: 'heading', className: 'mse-heading' }, [
           h('div', { key: 'title', className: 'mse-heading-title' }, [
             h('h1', { key: 't' }, dict.settingsTitle),
@@ -2033,15 +2046,15 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         ]),
         tabs,
       ]),
-      h('div', { key: tab, id: `${idPrefix}-pane-${tab}`, role: 'tabpanel', tabIndex: 0,
-        'aria-labelledby': `${idPrefix}-tab-${tab}`, 'aria-busy': reading, className: 'mse-pane' }, [
+      h('div', { key: tab, id: `${idPrefix}-pane-${tab}`, role: current ? 'region' : 'tabpanel', tabIndex: 0,
+        'aria-labelledby': current ? undefined : `${idPrefix}-tab-${tab}`, 'aria-busy': reading, className: 'mse-pane' }, [
         shell.error ? h('p', { key: 'read-error', role: 'status', className: 'mse-panel-message mse-error' },
           shell.error) : null,
         !shell.error && storageNotice ? h('p', { key: 'storage-notice', className: 'mse-panel-message mse-notice' },
           storageNotice) : null,
         saveState?.kind === 'error' ? h('p', { key: 'save-error', role: 'alert', className: 'mse-panel-message mse-error' },
           saveState.detail) : null,
-        body,
+        subpage ?? body,
       ]),
     ])
   }
@@ -2095,7 +2108,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     apply,
     __test: { NS, SETTINGS_ID, BUNDLE, TABS, STYLE, STATUS_CONTRIB, CONTROL_CONTRIB, zh,
       STATUS_ZH, TYPE_ZH, REASON_ZH, WAIT_ZH, en,
-      row, disclosure, definition, metric, Picker, settingsTabNavigation, callRemote,
+      row, definition, metric, Choice, settingsTabNavigation, callRemote,
       useFormSnapshot, projectActivityWeeks, activityTooltipText, MsePanel, BundlePage },
   }
 } })
