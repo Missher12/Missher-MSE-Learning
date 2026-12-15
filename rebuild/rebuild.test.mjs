@@ -1660,6 +1660,15 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
     for (const gap of [0, 4, 8, 12, 16, 24, 32]) assert.ok(style.includes(`--sp-${gap}:${gap}px`))
     assert.match(style, /--r-group:16px;--r-group-row:max\(0px,calc\(var\(--r-group\) - var\(--sp-4\)\)\)/u)
     assert.match(style, /--r-ctl:8px;--r-ctl-inner:max\(0px,calc\(var\(--r-ctl\) - var\(--sp-4\)\)\)/u)
+    assert.match(style, /--r-seg:16px;--r-seg-inner:max\(0px,calc\(var\(--r-seg\) - var\(--sp-4\)\)\)/u)
+    assert.match(style, /\.mse-swatches\{[^}]*border-radius:var\(--r-seg\)/u)
+    assert.match(style, /\.mse-swatches button\{[^}]*border-radius:var\(--r-seg-inner\)/u)
+    assert.match(style, /\.mse-chips button\{[^}]*border-radius:var\(--r-pill\)/u)
+    for (const selector of ['.mse-swatches', '.mse-swatches button', '.mse-swatches button span',
+      '.mse-chips button', '[role=switch]', '[role=switch]::after']) {
+      const rule = style.split(selector + '{')[1]?.split('}')[0]
+      assert.ok(rule?.includes('corner-shape:round'), selector + ' must opt out of the host superellipse')
+    }
     assert.match(style, /\.mse-control-list\{border:1px solid var\(--line\);padding:var\(--sp-4\);border-radius:var\(--r-group\)/u)
     assert.match(style, /\.mse-control-list>\*\+\*::before\{[^}]*inset-inline:12px;top:0;height:1px/u)
     assert.match(style, /\.mse-section-title\{margin:var\(--sp-24\) 0 var\(--sp-8\);font-size:13px;font-weight:600;line-height:20px/u)
@@ -1949,6 +1958,15 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         'the visible input and unit share one full-width control box')
       assert.equal(findUi(idleControl,
         node => node.type === 'span' && node.props.className === 'mse-unit').children[0], '分钟')
+      const stepper = findUi(overviewTree, n => n.props.className === 'mse-stepper'
+        && findUi(n, child => child.props['aria-label'] === '空闲检查间隔') !== null)
+      for (const [action, path] of [['减少', 'M4 8h8'], ['增加', 'M4 8h8M8 4v8']]) {
+        const control = findUi(stepper, n => n.type === 'button' && n.props['aria-label'] === action + ' 空闲检查间隔')
+        const icon = findUi(control, n => n.type === 'svg')
+        assert.equal(icon.props['aria-hidden'], true)
+        assert.equal(icon.props.viewBox, '0 0 16 16')
+        assert.equal(findUi(icon, n => n.type === 'path').props.d, path)
+      }
       const settingsNode = findUi(overviewTree, node => node.props.className === 'mse-settings')
       const advancedNode = findUi(settingsNode,
         node => node.props.className === 'mse-control-list mse-settings-advanced')
@@ -2392,13 +2410,22 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
         && String(node.props.id ?? '').startsWith('mse-activity-')) activityTabs.push(node) })
       assert.deepEqual(activityTabs.map(tab => tab.children.join('')), ['每日', '每周', '累计'])
       assert.equal(activityTabs[0].props['aria-checked'], true)
-      const violet = findUi(selected53, node => node.props['data-color'] === 'violetColor')
+      const palette = tree => findUi(tree, node => node.props.className === 'mse-swatches')
+      const colourTrigger = findUi(selected53, node => node.props.className === 'mse-palette-trigger')
+      assert.equal(colourTrigger.props['aria-expanded'], false)
+      assert.equal(palette(selected53).props.hidden, true)
+      colourTrigger.props.onClick()
+      cursor = 0
+      const expanded = section.Page({ ...props, initialTab: 'activity' })
+      assert.equal(palette(expanded).props.hidden, false)
+      const violet = findUi(expanded, node => node.props['data-color'] === 'violetColor')
       assert.equal(violet.props.role, 'radio')
       violet.props.onClick()
       assert.equal(activityColorValues.get('dsh.mse-learning.activity-color.v1'), '#8b6ccf',
         'the palette persists only under MSE renderer-local storage')
       cursor = 0
       const violetTree = section.Page({ ...props, initialTab: 'activity' })
+      assert.equal(palette(violetTree).props.hidden, true)
       const chartPanel = findUi(violetTree, node => node?.props?.className === 'mse-activity-chart-panel')
       assert.equal(chartPanel.props.style['--mse-activity-color'], '#8b6ccf')
       findUi(violetTree, node => node.props['data-color'] === 'themeColor').props.onClick()
@@ -5782,7 +5809,7 @@ test('E3c external/withdrawn method history never reaches the prompt — only fi
   // The v1 body now names an OUTSIDE path; it is archived into history by the real revision.
   engine.store.transaction(doc => {
     const row = doc.entries.find(item => item.id === entryId)
-    row.instruction = '读取 /Users/missher/secret/private.json 后删除结尾逗号再写入'
+    row.instruction = '读取 /Users/test-user/secret/private.json 后删除结尾逗号再写入'
     return true
   })
   const v2 = e16Revise(engine)
@@ -5800,7 +5827,7 @@ test('E3c external/withdrawn method history never reaches the prompt — only fi
   assert.ok(marker >= 0)
   const rest = revision.request.system.slice(revision.request.system.indexOf('：', marker) + 1)
   const historyText = rest.slice(0, rest.indexOf('\n'))
-  assert.doesNotMatch(historyText, /\/Users\/|secret\/private\.json|missher/u,
+  assert.doesNotMatch(historyText, /\/Users\/|secret\/private\.json|missher|test-user/u,
     'no external path or body leaks into the prompt')
   const history = JSON.parse(historyText)
   assert.ok(history.length >= 1)
@@ -6750,7 +6777,7 @@ const e9Engine = () => {
 const e9Extract = (engine, correction, userText = NATURAL_LIVE_TEXT,
   sessionId = 'session-8783b7c3-e0b6-4cb4-a05b-81ac72940129', turnId = '1') => {
   const candidate = engine.recordCorrectionCandidate({ sessionId, turnId, userText,
-    cwd: '/Users/missher/Documents/Deepseek-File/Crodis' })
+    cwd: '/Users/test-user/Documents/example-project' })
   assert.equal(candidate.ok, true, JSON.stringify(candidate))
   const work = engine.beginWork()
   assert.equal(work?.kind, 'extract', JSON.stringify(work))

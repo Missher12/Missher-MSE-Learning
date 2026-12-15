@@ -33,7 +33,7 @@ test('Node spec output distinguishes a real pass, real failure, and non-executed
   assert.deepEqual(pass.evidence, { kind: 'node_test_runner', tests: 1, passed: 1, failed: 0,
     skipped: 0, cancelled: 0, todo: 0 })
   assert.equal(runDevelopmentChecker({ command:
-    '/Users/missher/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node --test pass.test.mjs',
+    '/Users/test-user/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node --test pass.test.mjs',
   result: foreground({ exitCode: 0, stdout: passOutput }) }).status, 'pass',
   'the bundled Node binary is a direct runner, not a shell wrapper')
   assert.equal(runDevelopmentChecker({ command: 'node --test fail.test.mjs',

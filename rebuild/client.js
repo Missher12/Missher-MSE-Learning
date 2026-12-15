@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     back: '返回', decrease: '减少', increase: '增加', invalidTime: '请输入整点时间，例如 09:00。',
     more: '模型与详情', info: '更多信息', unsaved: '有未保存的修改', modelUse: '用于复盘和提炼经验',
     learningHelp: '从纠正和具体失败中提炼经验。', settingsTitle: '自我进化', runtimeGroup: '学习与召回', scheduleGroup: '后台任务',
-    librarySize: '学习库 · {count} 条', budgetHint: '限制经验在每轮对话中占用的上下文。',
+    librarySize: '学习库 · {count} 条', budgetHint: '控制每轮经验占用的上下文。',
     tabOverview: '常规', tabLessons: '经验', tabRecall: '召回', tabTasks: '任务', tabUsage: '学习状态',
     tabActivity: '活动',
     learningCount: '{count} 条在用经验', learningWindow: '按每条经验的当前修订版统计',
@@ -57,6 +57,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     activityDetails: '统计口径', activityImported: '导入记录', activityUnknown: '创建时间无效',
     activityFuture: '未来记录（未计入新增）', activityBeforeWindow: '一年窗口前',
     activityCumulativeThrough: '累计至', activityColorLabel: '活动配色', activityColorMenu: '配色',
+    activityHeading: '学习活动', closeColors: '收起配色', activityLess: '少', activityMore: '多', activityWindow: '近 365 天',
     activityThemeColor: '跟随主题', activityVioletColor: '暮紫', activityBlueColor: '湖蓝',
     activityTealColor: '青绿', activityAmberColor: '暖金', activityRoseColor: '烟粉',
     activityCustomColor: '自定义颜色…',
@@ -293,6 +294,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     activityBeforeWindow: 'Before this year window', adaptiveCandidates: 'Adaptive candidates',
     activityCumulativeThrough: 'Cumulative through', activityColorLabel: 'Activity colour',
     activityColorMenu: 'Colour', activityThemeColor: 'Follow theme', activityVioletColor: 'Dusk violet',
+    activityHeading: 'Activity', closeColors: 'Close colours', activityLess: 'Less', activityMore: 'More', activityWindow: 'Last 365 days',
     activityBlueColor: 'Lake blue', activityTealColor: 'Teal', activityAmberColor: 'Warm gold',
     activityRoseColor: 'Dusty rose', activityCustomColor: 'Custom colour…',
     activityDayTooltip: '{date} · {count} entries', activityWeekTooltip: '{start} — {end} · {count} entries',
@@ -397,29 +399,74 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     return template.replace(/\{(date|start|end|count)\}/gu, (_, key) => values[key])
   }
   function ActivityColors({ color, onChange, dict }) {
+    const [open, setOpen] = React.useState(false)
+    const palette = React.useRef(null)
+    const trigger = React.useRef(null)
     const input = React.useRef(null)
+    const restoreFocus = React.useRef(false)
+    const close = () => {
+      restoreFocus.current = true
+      setOpen(false)
+    }
+    React.useEffect(() => {
+      if (!open) {
+        if (restoreFocus.current) trigger.current?.focus({ preventScroll: true })
+        restoreFocus.current = false
+        return
+      }
+      palette.current?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true })
+      const outside = event => {
+        if (!palette.current?.contains(event.target)) setOpen(false)
+      }
+      const escape = event => {
+        if (event.key !== 'Escape' || event.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+      }
+      window.addEventListener('keydown', escape, true)
+      window.addEventListener('click', outside, true)
+      window.addEventListener('focusin', outside, true)
+      return () => {
+        window.removeEventListener('keydown', escape, true)
+        window.removeEventListener('click', outside, true)
+        window.removeEventListener('focusin', outside, true)
+      }
+    }, [open])
     const selected = ACTIVITY_COLOR_PRESETS.find(preset => preset.color === color)
     const items = [...ACTIVITY_COLOR_PRESETS, { id: 'customColor', label: 'activityCustomColor', color }]
-    const choose = i => {
-      if (i === items.length - 1) input.current?.click()
-      else onChange(items[i].color)
+    const commit = value => {
+      onChange(value)
+      close()
     }
-    return h('div', { className: 'mse-swatches', role: 'radiogroup', 'aria-label': dict.activityColorLabel }, [
-      ...items.map(({ id, label, color: swatch }, i) => {
-        const custom = id === 'customColor'
-        const active = (selected?.id ?? 'customColor') === id
-        return h('button', { key: id, type: 'button', role: 'radio', 'aria-checked': active,
-          'data-color': id, 'aria-label': dict[label], title: dict[label], tabIndex: active ? 0 : -1,
-          onClick: () => choose(i),
-          onKeyDown: event => navigateChoice(event, i, items.length, n => {
-            if (n < items.length - 1) choose(n)
-          }) }, custom && !active ? '+' : h('span', { style: {
-            background: swatch || 'var(--dsw-alias-brand-primary)' } }))
-      }),
+    const radios = items.map(({ id, label, color: swatch }, i) => {
+      const custom = id === 'customColor'
+      const active = (selected?.id ?? 'customColor') === id
+      return h('button', { key: id, type: 'button', role: 'radio', 'aria-checked': active,
+        'data-color': id, 'aria-label': dict[label], title: dict[label], tabIndex: active ? 0 : -1,
+        onClick: () => custom ? input.current?.click() : commit(swatch),
+        onKeyDown: event => navigateChoice(event, i, items.length, n => {
+          // Keep the strip open for successive arrow presses. Enter/Space commits.
+          if (n < items.length - 1) onChange(items[n].color)
+        }) }, custom && !active ? '+' : h('span', { style: {
+          background: swatch || 'var(--dsw-alias-brand-primary)' } }))
+    })
+    return h('div', { className: 'mse-palette', ref: palette, 'data-open': open }, [
+      h('button', { key: 'trigger', ref: trigger, className: 'mse-palette-trigger', type: 'button',
+        hidden: open, 'aria-expanded': open, 'aria-label': dict.activityColorLabel, onClick: () => setOpen(true) }, [
+        h('span', { key: 'bars', className: 'mse-palette-bars', 'aria-hidden': true,
+          style: { color: color || 'var(--dsw-alias-brand-primary)' } },
+          [0.28, 0.62, 1].map(opacity => h('i', { key: opacity, style: { opacity } }))),
+        dict.activityColorMenu,
+      ]),
+      h('div', { key: 'tray', className: 'mse-swatches', hidden: !open }, [
+        h('div', { key: 'colors', role: 'radiogroup', 'aria-label': dict.activityColorLabel }, radios),
+        h('button', { key: 'close', type: 'button', 'aria-label': dict.closeColors, onClick: close }, '×'),
+      ]),
       h('input', { key: 'custom', ref: input, className: 'mse-activity-color-input',
         type: 'color', tabIndex: -1, 'aria-label': dict.activityCustomColor,
         value: color || ACTIVITY_COLOR_PRESETS[1].color,
-        onChange: event => onChange(event.currentTarget.value.toLowerCase()) }),
+        onChange: event => commit(event.currentTarget.value.toLowerCase()) }),
     ])
   }
 
@@ -618,6 +665,9 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
  --sz-16:16px;--sz-24:24px;--sz-32:32px;--sz-40:40px;
  --sp-0:0px;--sp-4:4px;--sp-8:8px;--sp-12:12px;--sp-16:16px;--sp-24:24px;--sp-32:32px;
  --r-group:16px;--r-group-row:max(0px,calc(var(--r-group) - var(--sp-4)));
+ --r-seg:16px;--r-seg-inner:max(0px,calc(var(--r-seg) - var(--sp-4)));
+ --r-pill:999px;--r-tile:2px;
+ --thumb-hairline:color-mix(in srgb,var(--dsw-alias-label-primary) 4.5%,transparent);
  --r-ctl:8px;--r-ctl-inner:max(0px,calc(var(--r-ctl) - var(--sp-4)));
  --ico-first-label:calc((24px - var(--sz-16)) / 2);
  --ink:var(--dsw-alias-label-primary);--secondary:var(--dsw-alias-label-secondary);--hint:var(--dsw-alias-label-tertiary);
@@ -625,6 +675,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
  --hover:var(--dsw-alias-interactive-bg-hover);--focus:var(--dsw-alias-link);
  color:var(--ink);font:inherit;font-size:14px;line-height:24px;min-width:0;width:100%;container-type:inline-size;overflow-wrap:anywhere
 }
+[data-ds-dark-theme] .mse-details{--thumb-hairline:color-mix(in srgb,var(--ink) 8%,transparent)}
 .mse-details *{box-sizing:border-box;min-width:0}
 .mse-details p,.mse-details h1,.mse-details h2,.mse-details dl,.mse-details dd{margin:0}
 .mse-details button,.mse-details input{font:inherit;color:inherit}
@@ -636,7 +687,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-heading,.mse-details .mse-heading-title,.mse-details .mse-inline,.mse-details .mse-statline,.mse-details .mse-status,.mse-details .mse-section-title,.mse-details .mse-activity-header{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-8)}
 .mse-details .mse-heading,.mse-details .mse-section-title{justify-content:space-between}
 .mse-details .mse-heading-title{gap:var(--sp-12)}
-.mse-details .mse-status{font-size:12px;line-height:16px;height:var(--sz-24);border-radius:999px;padding:0 var(--sp-8);background:var(--base);color:var(--secondary)}
+.mse-details .mse-status{font-size:12px;line-height:16px;height:var(--sz-24);corner-shape:round;border-radius:var(--r-pill);padding:0 var(--sp-8);background:var(--base);color:var(--secondary)}
 .mse-details .mse-toolbar,.mse-details .mse-heading,.mse-details .mse-subpage>h1{margin-bottom:var(--sp-16)}
 .mse-details .mse-heading-action,.mse-details .mse-pause,.mse-details .mse-inline button,.mse-details .mse-section-title button,.mse-details .mse-actions button,.mse-details .mse-settings-actions button,.mse-details .mse-overview-actions button{height:var(--sz-32);padding:0 var(--sp-12);border-radius:var(--r-ctl);font:inherit;font-weight:400;font-size:13px;line-height:20px}
 .mse-details .mse-settings-actions button:last-child,.mse-details .mse-overview-actions button:last-child{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground)}
@@ -674,11 +725,11 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-definition dt{color:var(--secondary)}
 .mse-details .mse-definition dd{text-align:end;font-variant-numeric:tabular-nums}
 .mse-details .mse-definition.mse-left dd{text-align:start;white-space:pre-wrap}
-.mse-details .mse-settings [role=switch]{position:relative;flex:none;width:var(--sz-40);height:var(--sz-24);border-radius:999px;border:0;background:var(--dsw-alias-border-l3)}
+.mse-details .mse-settings [role=switch]{position:relative;flex:none;width:var(--sz-40);height:var(--sz-24);corner-shape:round;border-radius:var(--r-seg-inner);border:0;background:var(--dsw-alias-border-l3)}
 .mse-details .mse-settings [role=switch]>*{display:none}
-.mse-details .mse-settings [role=switch]::after{content:"";position:absolute;inset:4px auto auto 4px;width:var(--sz-16);height:var(--sz-16);border-radius:50%;background:var(--panel)}
+.mse-details .mse-settings [role=switch]::after{content:"";position:absolute;inset:var(--sp-4) auto auto var(--sp-4);width:var(--sz-16);height:var(--sz-16);corner-shape:round;border-radius:max(0px,calc(var(--r-seg-inner) - var(--sp-4)));background:var(--panel)}
 .mse-details .mse-settings [role=switch][aria-checked=true]{background:var(--dsw-alias-brand-primary)}
-.mse-details .mse-settings [role=switch][aria-checked=true]::after{transform:translateX(16px)}
+.mse-details .mse-settings [role=switch][aria-checked=true]::after{transform:translateX(var(--sz-16))}
 .mse-details .mse-settings-value-row .mse-row-side,.mse-details .mse-settings.mse-control-list .mse-row-side{width:168px}
 .mse-details .mse-stepper,.mse-details .mse-setting-text{width:100%;height:var(--sz-32);border-radius:var(--r-ctl);background:var(--base);outline:1px solid var(--line);outline-offset:-1px;border:0;padding:var(--sp-4);display:flex;align-items:center}
 .mse-details .mse-stepper{display:inline-grid;grid-template-columns:var(--sz-24) minmax(72px,1fr) var(--sz-24);gap:var(--sp-4)}
@@ -686,40 +737,54 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-stepper button:hover:not(:disabled){background:var(--panel)}
 .mse-details .mse-mid{display:flex;align-items:center;justify-content:center;gap:var(--sp-4)}
 .mse-details .mse-mid .mse-setting-number{width:auto;padding:0;border:none;background:transparent;height:var(--sz-24)}
-.mse-details .mse-mid .mse-unit{white-space:nowrap}
-.mse-details .mse-mid input,.mse-details .mse-setting-text input{appearance:textfield;background:transparent;text-align:center;font:inherit;font-size:13px;line-height:20px;height:var(--sz-24);font-variant-numeric:tabular-nums;border:none;padding:0}
+/* Match native input ink to the smaller suffix, including its leading side bearing.
+   Keep the edit line, selection and caret together. Layout stays symmetric. */
+.mse-details .mse-mid .mse-unit{white-space:nowrap;transform:translate(-.5px,.5px)}
+.mse-details .mse-mid input,.mse-details .mse-setting-text input{appearance:textfield;background:transparent;text-align:center;font:inherit;font-size:13px;line-height:20px;height:var(--sz-24);font-variant-numeric:tabular-nums;border:none;padding:0;transform:translateY(-.5px)}
 .mse-details .mse-mid input{width:auto;field-sizing:content;min-width:1ch;max-width:100%}
 .mse-details .mse-mid input::-webkit-inner-spin-button,.mse-details .mse-mid input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .mse-details .mse-stepper:focus-within,.mse-details .mse-setting-text:focus-within{outline:2px solid var(--focus)}
 .mse-details .mse-setting-text:has([aria-invalid=true]),.mse-details .mse-stepper:has([aria-invalid=true]){outline:1px solid var(--dsw-alias-state-error-primary)}
-.mse-details .mse-seg,.mse-details .mse-swatches{display:inline-flex;align-items:center;gap:var(--sp-4);height:var(--sz-32);padding:var(--sp-4);max-width:100%;border-radius:var(--r-ctl);background:var(--base);vertical-align:top}
-.mse-details .mse-seg button,.mse-details .mse-swatches button{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-4);border:1px solid transparent;border-radius:var(--r-ctl-inner);height:var(--sz-24);padding:0 var(--sp-12);white-space:nowrap;color:var(--secondary)}
+.mse-details .mse-seg,.mse-details .mse-swatches{display:inline-flex;align-items:center;gap:var(--sp-4);height:var(--sz-32);padding:var(--sp-4);max-width:100%;corner-shape:round;border-radius:var(--r-seg);background:var(--base);vertical-align:top}
+.mse-details .mse-seg button,.mse-details .mse-swatches button{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-4);border:1px solid transparent;corner-shape:round;border-radius:var(--r-seg-inner);height:var(--sz-24);padding:0 var(--sp-12);white-space:nowrap;color:var(--secondary)}
 .mse-details .mse-seg button:hover,.mse-details .mse-swatches button:hover{color:var(--ink)}
-.mse-details .mse-seg button:is([aria-checked=true],[aria-selected=true]),.mse-details .mse-swatches button[aria-checked=true]{color:var(--ink);font-weight:500;background:var(--panel);border-color:var(--dsw-alias-border-l2)}
+.mse-details .mse-seg button:is([aria-checked=true],[aria-selected=true]),.mse-details .mse-swatches button[aria-checked=true]{color:var(--ink);font-weight:500;background:var(--panel);border-color:var(--thumb-hairline)}
 .mse-details .mse-row-side .mse-seg{width:100%}
 .mse-details .mse-row-side .mse-seg button{flex:auto;padding:0 var(--sp-4)}
 .mse-details [data-mse-improvement] .mse-row-side{width:max-content;max-width:55%}
 .mse-details .mse-filters,.mse-details .mse-chips{display:flex;gap:var(--sp-8);flex-wrap:wrap;align-items:center}
 .mse-details .mse-filters{display:grid;margin-bottom:var(--sp-8)}
-.mse-details .mse-chips button{height:var(--sz-32);padding:0 var(--sp-12);border:1px solid transparent;border-radius:var(--r-ctl);color:var(--secondary)}
-.mse-details .mse-chips button[aria-checked=true]{background:var(--base);border-color:var(--dsw-alias-border-l2);color:var(--ink);font-weight:500}
-.mse-details .mse-chip-label{font-size:12px;line-height:16px;color:var(--hint);min-width:32px}
+.mse-details .mse-chips button{height:var(--sz-32);padding:0 var(--sp-12);corner-shape:round;border-radius:var(--r-pill);color:var(--secondary)}
+.mse-details .mse-chips button[aria-checked=true]{background:var(--base);color:var(--ink);font-weight:500}
+.mse-details .mse-chip-label{font-size:12px;line-height:16px;color:var(--hint);min-width:var(--sz-32)}
 .mse-details .mse-metrics,.mse-details .mse-activity-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:var(--sp-16);margin:0 0 var(--sp-16);padding-bottom:var(--sp-16);border-bottom:1px solid var(--line)}
 .mse-details .mse-metrics-2{grid-template-columns:minmax(max-content,1fr) minmax(0,1fr)}
 .mse-details .stat-item,.mse-details .mse-activity-metric{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:var(--sp-4)}
 .mse-details .stat-item+.stat-item,.mse-details .mse-activity-metric+.mse-activity-metric{border-left:1px solid var(--line);padding-left:var(--sp-16)}
 .mse-details .mse-metric-label,.mse-details .mse-activity-metric dt{color:var(--hint);font-size:12px;line-height:16px}
 .mse-details .mse-metric-value b,.mse-details .mse-activity-metric dd{display:block;width:fit-content;max-width:100%;white-space:nowrap;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.mse-details .mse-learning-overview,[data-mse-improvement]{margin-bottom:var(--sp-24)}
-.mse-details .mse-activity-header{justify-content:space-between;margin-bottom:var(--sp-16)}
-.mse-details .mse-swatches{position:relative}
-.mse-details .mse-swatches button{flex:none;width:var(--sz-24);padding:0;position:relative}
-.mse-details .mse-swatches button span{display:block;width:12px;height:12px;border-radius:2px}
-.mse-details .mse-swatches button:last-of-type{margin-left:var(--sp-8)}
-.mse-details .mse-swatches button:last-of-type::before{content:"";position:absolute;left:-8px;width:1px;height:12px;background:var(--dsw-alias-border-l2)}
+.mse-details .mse-learning-overview,.mse-details [data-mse-improvement]{margin-bottom:var(--sp-24)}
+.mse-details .mse-activity-header{flex-wrap:nowrap;height:var(--sz-32);margin-bottom:var(--sp-12)}
+.mse-details .mse-activity-header h2,.mse-details .mse-learning-overview .mse-section-title{font-size:14px;font-weight:600;line-height:24px;color:var(--ink)}
+.mse-details .mse-activity-header h2{white-space:nowrap}
+.mse-details .mse-activity-tabs{margin-inline-start:auto}
+.mse-details .mse-palette,.mse-details .mse-swatches [role=radiogroup]{position:relative;display:inline-flex;align-items:center;gap:var(--sp-4);flex:none}
+.mse-details .mse-palette-trigger{height:var(--sz-24);padding:0 var(--sp-8);corner-shape:round;border-radius:var(--r-pill);display:inline-flex;align-items:center;gap:var(--sp-8);font-size:12px;line-height:16px;color:var(--hint)}
+.mse-details .mse-palette-trigger:hover,.mse-details .mse-swatches button:hover{background:var(--hover);color:var(--ink)}
+.mse-details .mse-palette-bars{display:flex;gap:2px}
+.mse-details .mse-palette-bars i{width:3px;height:var(--sp-12);corner-shape:round;border-radius:var(--r-tile);background:currentColor}
+.mse-details .mse-swatches button{flex:none;width:var(--sz-24);padding:0;position:relative;font-size:16px}
+.mse-details .mse-swatches button span{display:block;width:var(--sp-12);height:var(--sp-12);corner-shape:round;border-radius:var(--r-pill)}
+.mse-details .mse-swatches [data-color=customColor]{margin-inline-start:var(--sp-8)}
+.mse-details .mse-swatches [data-color=customColor]::before{content:"";position:absolute;inset-inline-start:calc(-1 * var(--sp-8));width:1px;height:var(--sp-12);background:var(--dsw-alias-border-l2)}
+@media(prefers-reduced-motion:no-preference){
+ .mse-details .mse-swatches{animation:mse-tray-enter .16s ease-out}
+ .mse-details .mse-seg button,.mse-details .mse-chips button{transition:background-color .14s,color .14s}
+}
+@keyframes mse-tray-enter{from{opacity:0;transform:translateX(calc(-1 * var(--sp-8)))}to{opacity:1;transform:translateX(0)}}
 .mse-details .mse-activity-color-input{position:absolute;right:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .mse-details .mse-activity-stage{position:relative}
-.mse-details .mse-activity-tooltip{position:absolute;top:-32px;z-index:1;left:var(--mse-activity-tooltip-x);transform:translateX(-50%);border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:var(--sp-4) var(--sp-8);font-size:12px;line-height:16px;width:max-content;max-width:100%;pointer-events:none}
+.mse-details .mse-activity-tooltip{position:absolute;top:calc(-1 * var(--sz-32));z-index:1;left:clamp(min(50%,120px),var(--mse-activity-tooltip-x),max(50%,100% - 120px));transform:translateX(-50%);border-radius:var(--r-ctl);border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:var(--sp-4) var(--sp-8);font-size:12px;line-height:16px;width:max-content;max-width:100%;pointer-events:none}
 .mse-details .mse-activity-tooltip[data-edge=left]{left:0;transform:none}
 .mse-details .mse-activity-tooltip[data-edge=right]{right:0;left:auto;transform:none}
 .mse-details .mse-activity-chart{margin-bottom:var(--sp-16)}
@@ -727,8 +792,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-learning-meters{display:grid;gap:var(--sp-12);margin-bottom:var(--sp-12)}
 .mse-details .mse-learning-meter-label{display:flex;justify-content:space-between;align-items:baseline;gap:var(--sp-8);margin-bottom:var(--sp-4);font-size:13px;line-height:20px}
 .mse-details .mse-learning-value{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary);font-weight:500}
-.mse-details .mse-learning-meter,.mse-details .mse-learning-receipt-bar{display:flex;overflow:hidden;height:4px;border-radius:999px;background:var(--dsw-alias-bg-module-platform)}
-.mse-details .mse-learning-meter span{height:100%;border-radius:inherit;background:var(--dsw-alias-label-primary)}
+.mse-details .mse-learning-meter,.mse-details .mse-learning-receipt-bar{display:flex;overflow:hidden;height:4px;corner-shape:round;border-radius:var(--r-pill);background:var(--dsw-alias-bg-module-platform)}
+.mse-details .mse-learning-meter span{height:100%;corner-shape:round;border-radius:inherit;background:var(--dsw-alias-label-primary)}
 .mse-details .mse-learning-receipt-bar{gap:var(--sp-4);margin-bottom:var(--sp-8)}
 .mse-details .mse-learning-receipt-bar span{flex-basis:0}
 .mse-details .mse-learning-receipts [data-outcome="verified"]{background:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
@@ -739,15 +804,19 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-learning-legend,.mse-details .mse-learning-queue{display:flex;flex-wrap:wrap;gap:var(--sp-4) var(--sp-16);margin:0;padding:0;list-style:none;font-size:12px;line-height:20px}
 .mse-details .mse-learning-queue{margin-bottom:var(--sp-8);color:var(--dsw-alias-label-secondary)}
 .mse-details .mse-learning-legend li{display:inline-flex;align-items:center;gap:var(--sp-4);color:var(--dsw-alias-label-secondary)}
-.mse-details .mse-learning-swatch{width:8px;height:8px;border-radius:50%;flex:none}
+.mse-details .mse-learning-swatch{width:8px;height:8px;corner-shape:round;border-radius:50%;flex:none}
 .mse-details .mse-activity-grid{display:grid;grid-template-columns:repeat(var(--mse-activity-weeks),minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));grid-auto-flow:column;gap:var(--sp-4);width:100%;min-width:0}
 .mse-details .mse-activity-week{display:contents}
-.mse-details .mse-activity-day{display:block;appearance:none;width:100%;height:auto;min-width:0;min-height:0;aspect-ratio:1;padding:0;border:0;border-radius:2px;background:var(--dsw-alias-bg-skeleton);font-size:0;line-height:0;cursor:pointer}
-.mse-details .mse-activity-day[data-level="1"]{background:oklch(from var(--mse-activity-color,var(--dsw-alias-state-business-primary)) .89 calc(c * .35) h)}
-.mse-details .mse-activity-day[data-level="2"]{background:oklch(from var(--mse-activity-color,var(--dsw-alias-state-business-primary)) .78 calc(c * .55) h)}
-.mse-details .mse-activity-day[data-level="3"]{background:oklch(from var(--mse-activity-color,var(--dsw-alias-state-business-primary)) .67 calc(c * .75) h)}
-.mse-details .mse-activity-day[data-level="4"]{background:oklch(from var(--mse-activity-color,var(--dsw-alias-state-business-primary)) .56 calc(c * .9) h)}
-.mse-details .mse-activity-day[data-level="5"]{background:oklch(from var(--mse-activity-color,var(--dsw-alias-state-business-primary)) .45 c h)}
+.mse-details .mse-activity-day{display:block;appearance:none;width:100%;height:auto;min-width:0;min-height:0;aspect-ratio:1;padding:0;border:0;border-radius:var(--r-tile);background:var(--mse-empty-day);font-size:0;line-height:0;cursor:pointer}
+.mse-details .mse-activity-chart-panel{--mse-empty-day:color-mix(in srgb,var(--base) 80%,var(--panel))}
+.mse-details .mse-activity-scale{display:flex;align-items:center;gap:var(--sp-4);margin-top:var(--sp-8);color:var(--hint);font-size:12px;line-height:16px}
+.mse-details .mse-activity-scale>span{margin-inline-end:auto}
+.mse-details .mse-activity-scale i{width:var(--sp-8);height:var(--sp-8);border-radius:var(--r-tile);background:var(--mse-empty-day)}
+.mse-details .mse-activity-scale i[data-level="1"],.mse-details .mse-activity-day[data-level="1"]{background:color-mix(in srgb,var(--mse-activity-color) 20%,var(--mse-empty-day))}
+.mse-details .mse-activity-scale i[data-level="2"],.mse-details .mse-activity-day[data-level="2"]{background:color-mix(in srgb,var(--mse-activity-color) 44%,var(--mse-empty-day))}
+.mse-details .mse-activity-scale i[data-level="3"],.mse-details .mse-activity-day[data-level="3"]{background:color-mix(in srgb,var(--mse-activity-color) 72%,var(--mse-empty-day))}
+.mse-details .mse-activity-scale i[data-level="4"],.mse-details .mse-activity-day[data-level="4"]{background:color-mix(in srgb,var(--mse-activity-color) 86%,var(--mse-empty-day))}
+.mse-details .mse-activity-scale i[data-level="5"],.mse-details .mse-activity-day[data-level="5"]{background:oklch(from var(--mse-activity-color) l c h)}
 .mse-details .mse-activity-day[aria-pressed="true"]{outline:2px solid var(--dsw-alias-label-primary);outline-offset:1px}
 .mse-details .mse-activity-day:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px;z-index:1}
 .mse-details .mse-activity-empty{display:block;width:100%;min-width:0;aspect-ratio:1;background:transparent}
@@ -759,29 +828,43 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-activity-grid,.mse-details .mse-activity-months{gap:0}
 .mse-details .mse-activity-grid .mse-activity-day{border:1px solid transparent;background-clip:padding-box}
 .mse-details .mse-activity-day[aria-pressed="true"]{outline-offset:-1px}
+}
+@container(max-width:520px){
 .mse-details .mse-activity-months span:nth-last-child(2){visibility:hidden}
+.mse-details .mse-palette[data-open=true]+.mse-activity-tabs{display:none}
 }
 @container(max-width:440px){
 .mse-details .mse-activity-months span:nth-child(even):not(:last-child){visibility:hidden}
 .mse-details .mse-activity-months span:first-child{visibility:visible}
 .mse-details .mse-activity-day[aria-pressed="true"]{outline-width:1px}
-@container(max-width:344px){
-.mse-details .mse-activity-months span:nth-last-child(3){visibility:hidden}
-}
+
 .mse-details .mse-seg{gap:0}
 .mse-details .mse-seg button{padding:0 var(--sp-4);font-size:12px}
-.mse-details .mse-nav{height:auto;min-height:var(--sz-32);flex-wrap:wrap}
+.mse-details .mse-nav button{padding:0 var(--sp-8)}
 .mse-details .mse-settings-value-row .mse-row-side,.mse-details .mse-settings.mse-control-list .mse-row-side{width:144px;max-width:55%}
 .mse-details .mse-stepper{gap:0}
-.mse-details .mse-metrics:not(.mse-metrics-2),.mse-details .mse-activity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
-.mse-details .stat-item:nth-child(odd),.mse-details .mse-activity-metric:nth-child(odd){padding-left:0;border-left:0}
+.mse-details :is(.mse-metrics:not(.mse-metrics-2),.mse-activity-summary){grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-8)}
+.mse-details .stat-item+.stat-item,.mse-details .mse-activity-metric+.mse-activity-metric{padding-left:var(--sp-8)}
+.mse-details :is(.mse-metrics,.mse-activity-summary):has([data-wide]){grid-template-columns:minmax(0,1fr)}
+.mse-details :is(.mse-metrics,.mse-activity-summary):has([data-wide])>*{border-left:0;padding-left:0}
 .mse-details .mse-definition.mse-left{grid-template-columns:minmax(0,1fr);gap:var(--sp-4)}
 .mse-details .mse-definition.mse-left dd{margin-bottom:var(--sp-8)}
 }
+@container(max-width:360px){
+.mse-details:lang(en) .mse-nav{display:flex}
+.mse-details:lang(en) :is(.mse-nav,.mse-activity-tabs) button{flex:1 0 auto;padding:0}
+.mse-details .mse-chips{padding-inline-start:var(--sz-40)}
+.mse-details .mse-chip-label{margin-inline-start:calc(-1 * var(--sz-40))}
+.mse-details .mse-chips button{padding:0 var(--sp-4);font-size:12px}
+}
 @container(max-width:320px){
+.mse-details .mse-swatches [role=radiogroup]{gap:0}
 .mse-details .mse-stepper{grid-template-columns:var(--sz-24) minmax(0,1fr) var(--sz-24)}
 .mse-details .mse-row-side .mse-seg button{padding:0}
-.mse-details .mse-chips button{padding:0 var(--sp-8)}
+}
+@container(max-width:288px){
+.mse-details .mse-nav button{padding:0 var(--sp-4)}
+.mse-details .mse-activity-header:has([data-open=true]) h2{display:none}
 }
 
 `
@@ -804,7 +887,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
   ]))
   const metric = (label, value, unit) => h('div', { key: label, className: 'stat-item' }, [
     h('div', { key: 'l', className: 'mse-metric-label' }, label),
-    h('div', { key: 'v', className: 'mse-metric-value' }, [h('b', { key: 'b' }, String(value)),
+    h('div', { key: 'v', className: 'mse-metric-value', 'data-wide': /^\d{6,}$/u.test(String(value)) || undefined }, [h('b', { key: 'b' }, String(value)),
       unit ? h('span', { key: 'u' }, unit) : null]),
   ])
 
@@ -850,7 +933,10 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     }
     const adjust = (sign, text) => h('button', { key: sign, type: 'button',
       disabled: disabled || (value !== '' && (sign < 0 ? Number(value) <= min : Number(value) >= max)),
-      'aria-label': text + ' ' + label, onClick: () => move(sign) }, sign < 0 ? '−' : '+')
+      'aria-label': text + ' ' + label, onClick: () => move(sign) },
+      h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': true, focusable: false },
+        h('path', { d: sign < 0 ? 'M4 8h8' : 'M4 8h8M8 4v8', stroke: 'currentColor',
+          strokeWidth: 1.25, fill: 'none' })))
     return h('div', { className: 'mse-stepper' }, [
       adjust(-1, dict.decrease),
       h('div', { key: 'value', className: 'mse-mid' }, [
@@ -1251,6 +1337,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     }
     const model = modelDraft ?? savedModel
     const editModel = (field, value) => setModelDraft(current => ({ ...(current ?? savedModel), [field]: value }))
+    // Both actions become disabled. Keep Escape inside the drill page as focus moves.
+    const focusModelBack = () => root.current?.querySelector('.mse-back')?.focus({ preventScroll: true })
     const saveModel = async () => {
       const provider = model.modelProvider.trim()
       const id = model.modelId.trim()
@@ -1262,6 +1350,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         setSaveState({ kind: 'error', detail: dict.modelLimit })
         return
       }
+      focusModelBack()
       if (await mutateSettings({ modelProvider: provider, modelId: id,
         reasoningEffort: id === '' ? '' : model.reasoningEffort })) setModelDraft(null)
     }
@@ -1351,7 +1440,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
           h('div', { key: 'actions', className: 'mse-settings-actions' }, [
             h(Button, { key: 'cancel', variant: 'ghost', size: 'sm',
               disabled: saving || modelDraft === null,
-              onClick: () => { setModelDraft(null); setSaveState(null) } }, dict.cancelSetting),
+              onClick: () => { focusModelBack(); setModelDraft(null); setSaveState(null) } }, dict.cancelSetting),
             h(Button, { key: 'save', variant: 'outline', size: 'sm', disabled: !canEdit || modelDraft === null,
               'aria-label': `${dict.saveSetting} · ${dict.modelSettings}`, onClick: saveModel }, dict.saveSetting),
           ]),
@@ -1745,7 +1834,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
         [dict.activityRetained, activity.retained],
       ].map(([label, value]) => h('div', { key: label, className: 'mse-activity-metric' }, [
         h('dt', { key: 'label' }, label),
-        h('dd', { key: 'value' }, String(value)),
+        h('dd', { key: 'value', 'data-wide': value >= 100000 || undefined }, String(value)),
       ]))
       const tabs = ACTIVITY_MODES.map((mode, index) => {
         const label = mode === 'day' ? dict.activityDay
@@ -1758,6 +1847,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       return h(React.Fragment, null, [
         h('dl', { key: 'metrics', className: 'mse-activity-summary' }, summary),
         h('div', { key: 'header', className: 'mse-activity-header' }, [
+          h('h2', { key: 'heading' }, dict.activityHeading),
           h(ActivityColors, { key: 'color', color: activityColor, onChange: updateActivityColor, dict }),
           h('div', { key: 'tabs', className: 'mse-seg mse-activity-tabs', role: 'radiogroup',
             'aria-label': dict.activityTitle }, tabs),
@@ -1777,6 +1867,12 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
                 'aria-label': dict.activityChart }, cells),
             ]),
             h('div', { key: 'months', className: 'mse-activity-months', 'aria-hidden': true }, months),
+            h('div', { key: 'scale', className: 'mse-activity-scale' }, [
+              h('span', { key: 'window' }, dict.activityWindow),
+              dict.activityLess,
+              ...[0, 1, 2, 3, 4, 5].map(level => h('i', { key: level, 'data-level': level, 'aria-hidden': true })),
+              dict.activityMore,
+            ]),
           ]),
         ]),
         drill('activity-selection', selectedActivitySummary, detail, { id: 'activity-selection' }),
@@ -2028,7 +2124,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const storageNotice = view?.storage?.reason
       ? (storageReasonLabels[view.storage.reason] ?? dict.storageWarning) : null
     const subpage = page()
-    return h('section', { ref: root, className: 'mse-details', 'data-mse-details': 'page', 'data-mse-surface': surface }, [
+    return h('section', { ref: root, className: 'mse-details', lang: locale === 'en' ? 'en' : 'zh-CN', 'data-mse-details': 'page', 'data-mse-surface': surface }, [
       current ? null : h('div', { key: 'toolbar', className: 'mse-toolbar' }, [
         h('div', { key: 'heading', className: 'mse-heading' }, [
           h('div', { key: 'title', className: 'mse-heading-title' }, [

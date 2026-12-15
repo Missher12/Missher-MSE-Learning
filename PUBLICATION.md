@@ -1,5 +1,13 @@
 # 发布记录
 
+## 2.0.3
+
+**已支持最新版 DSH（0.3.0-rc.2）**。[DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) 是宿主预发布版。MSE 2.0.3 在 Intel Mac 上验证了设置、学习与召回。
+
+**2.0.3** 调整了「设置 → 自我进化」的输入框和加减按钮，让数值与单位一起居中。按 Esc 可从模型设置返回原入口。「活动」页的配色选项可在原位展开，热力图保持原位。
+
+已在 Intel macOS 上使用 DSH 预发布版的隔离 Web 实例进行验证。继续使用原配置、格式 6 学习库及 Rust/WASM 召回。[正式安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.3/missher-dsh-mse-learning-2.0.3.tgz) · [验收范围](VALIDATION.md)
+
 ## 2.0.2
 
 「自我进化」保留六个页面。常规设置按用途分组，每日总结时间使用整点输入框。经验页可以直接选择类型和状态，打开详情后按 Esc 或点击返回即可回到原位置。学习状态与活动页沿用宿主滚动。
