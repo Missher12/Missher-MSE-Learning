@@ -65,6 +65,17 @@ const ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY=Object.freeze({
     'src/recall.mjs':'4fcccb9713aa74b143c3874fb9e2baf40ae1f91ed73e5f4105cb701ececedf19'
   }
 })
+// Same frozen policy. Only the dictionary lookup and the order-preserving LRU
+// implementation changed. Keep the full tuple pinned and rerun every control.
+const INDEXED_ALIAS_COMPATIBILITY=Object.freeze({
+  id:'indexed-cjk-and-lru-v1',
+  candidateId:ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.candidateId,
+  from:ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.from,
+  to:{
+    ...ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.to,
+    'src/recall.mjs':'980d8e020e33647f8de394e8a947818894527760d7696ee5ed4e10adc63bbb4b'
+  }
+})
 const REPLAY_FILES=['scripts/rsi/auto-offline.mjs','scripts/rsi/compare-normalization.mjs',
   'scripts/rsi/replay.mjs','tests/fixtures/recall-cases.json','tests/fixtures/rsi/recall-comparison.json',
   'tests/fixtures/rsi/normalization-controls.json','tests/fixtures/rsi/auto-independent-controls.json']
@@ -116,7 +127,10 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   const analyzerMemo=qualification.candidateId===ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.candidateId
     && isDeepStrictEqual(qualification.sourceDigests,ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.from)
     && isDeepStrictEqual(sourceDigests,ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.to)
-  if(!unchanged&&!cacheOnly&&!methodHistoryGrowth&&!analyzerMemo)return {ok:false,reason:'source_digest'}
+  const indexedAliases=qualification.candidateId===INDEXED_ALIAS_COMPATIBILITY.candidateId
+    && isDeepStrictEqual(qualification.sourceDigests,INDEXED_ALIAS_COMPATIBILITY.from)
+    && isDeepStrictEqual(sourceDigests,INDEXED_ALIAS_COMPATIBILITY.to)
+  if(!unchanged&&!cacheOnly&&!methodHistoryGrowth&&!analyzerMemo&&!indexedAliases)return {ok:false,reason:'source_digest'}
   // The evaluator executes the current tree, but using the frozen source tuple preserves the old
   // qualification identity. Its exact replay evidence must still match below on every run.
   const actual=evaluate(root,qualification.sourceDigests)
@@ -126,6 +140,7 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   return {ok:true,candidateId:qualification.candidateId,id:qualification.id,sourceDigests,
     ...(cacheOnly?{compatibility:CACHE_ONLY_SOURCE_COMPATIBILITY.id}:{}),
     ...(methodHistoryGrowth?{compatibility:METHOD_HISTORY_GROWTH_COMPATIBILITY.id}:{}),
+    ...(indexedAliases?{compatibility:INDEXED_ALIAS_COMPATIBILITY.id}:{}),
     ...(analyzerMemo?{compatibility:ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.id}:{})}
 }
 

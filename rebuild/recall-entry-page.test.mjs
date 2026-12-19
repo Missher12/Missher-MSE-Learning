@@ -94,3 +94,22 @@ test('the leaf codec leaves legacy number encodings to JS and rejects damaged JS
     .replace('\\u0000', '\\u0zz0'))
   assert.throws(() => decodeRecallEntryPage(damaged), SyntaxError)
 })
+
+test('sparse Rust leaf lookups preserve key order, missing keys and 53-bit sequences at the cutoff', () => {
+  for (const count of [31, 32, 33, 255, 256]) {
+    const ids = Array.from({ length: count }, (_, i) => fixtureId(i)).sort()
+    const page = { kind: 'collection-leaf', depth: 2, rows: ids.map((id, i) =>
+      [id, 2 ** 32 + i, { instruction: '原样保留🙂'.repeat(22), i }]) }
+    const bytes = Buffer.from(JSON.stringify(page))
+    const decoded = decodeRecallEntryPage(bytes)
+    if (!decoded[recallPageBytes] && process.env.MSE_TEST_REQUIRE_WASM !== '1') continue
+    assert.ok(decoded[recallPageBytes])
+    for (const size of [0, 1, 2, 3, 15, 16, 17]) {
+      const wanted = new Set([ids.at(-1), ids[0], fixtureId(12345), ...ids.slice(1, 16)].slice(0, size))
+      assert.deepEqual([...readIndexedEntryRows(decoded, wanted)], page.rows.filter(([key]) => wanted.has(key)))
+    }
+    for (const key of ['mem_' + '0'.repeat(24), 'mem_' + 'f'.repeat(24), '', fixtureId(31000)]) {
+      assert.deepEqual([...readIndexedEntryRows(decoded, new Set([key]))], [])
+    }
+  }
+})

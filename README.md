@@ -1,12 +1,14 @@
 # MSE Learning
 
-**已支持最新版 DSH（0.3.0-rc.2）**。[DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) 是宿主预发布版。MSE 2.0.3 在 Intel Mac 上验证了设置、学习与召回。
+**MSE 2.0.4 已适配 DSH 0.3.0-rc.4（预发布版）**。验证环境为 Intel Mac 上的隔离 DSH Web 宿主。
 
-**2.0.3** 调整了「设置 → 自我进化」的输入框和加减按钮，让数值与单位一起居中。按 Esc 可从模型设置返回原入口。「活动」页的配色选项可在原位展开，热力图保持原位。
+**2.0.4** 加快大库中文召回。JavaScript 优化了别名匹配、缓存更新和稀疏命中时的索引查询，沿用原 Rust/WASM 读取器和 JavaScript 回退。小库和未命中查询的耗时可能变化很小。
 
-[下载 2.0.3 安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.3/missher-dsh-mse-learning-2.0.3.tgz) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.3/docs/RSI-TRIAL.md) · [验证记录](VALIDATION.md)
+[下载 2.0.4 安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.4/missher-dsh-mse-learning-2.0.4.tgz) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.4/docs/RSI-TRIAL.md) · [验证记录](VALIDATION.md)
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
+
+**2.0.3** 调整了「设置 → 自我进化」的输入框和加减按钮，让数值与单位一起居中。按 Esc 可从模型设置返回原入口。「活动」页的配色选项可在原位展开，热力图保持原位。
 
 **2.0.2** 在「自我进化」中直接筛选经验，打开详情后可按 Esc 返回。每日总结时间按整点输入，例如 `09:00`。已在 DSH 0.3.0-rc.1 和 rc.2 的隔离 Web 环境验证。
 

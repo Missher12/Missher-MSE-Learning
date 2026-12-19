@@ -43,14 +43,37 @@ export function decodeRecallEntryPage(bytes) {
 export function* readIndexedEntryRows(page, wanted) {
   const bytes = page[recallPageBytes]
   const index = page.rows
+  // Rust validates strictly increasing, fixed-width ASCII keys. Sparse hits can
+  // follow those offsets without decoding every other id in the page.
+  if (wanted.size * 16 * ROW_WORDS <= index.length) {
+    for (const key of [...wanted].filter(k => typeof k === 'string').sort()) {
+      let lo = 0
+      let hi = index.length / ROW_WORDS
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        const row = mid * ROW_WORDS
+        const offset = index[row]
+        const found = bytes.toString('ascii', offset, offset + ENTRY_ID_BYTES)
+        if (found === key) {
+          yield decodeRow(bytes, index, row, key)
+          break
+        }
+        if (found < key) lo = mid + 1
+        else hi = mid
+      }
+    }
+    return
+  }
   for (let row = 0; row < index.length; row += ROW_WORDS) {
-    const keyOffset = index[row]
-    const key = bytes.toString('ascii', keyOffset, keyOffset + ENTRY_ID_BYTES)
-    if (!wanted.has(key)) continue
-    const start = index[row + 1]
-    const end = start + index[row + 2]
-    const sequence = index[row + 3] + index[row + 4] * 0x100000000
-    yield [key, sequence, JSON.parse(bytes.toString('utf8', start, end))]
+    const offset = index[row]
+    const key = bytes.toString('ascii', offset, offset + ENTRY_ID_BYTES)
+    if (wanted.has(key)) yield decodeRow(bytes, index, row, key)
   }
 }
 
+function decodeRow(bytes, index, row, key) {
+  const start = index[row + 1]
+  const end = start + index[row + 2]
+  const sequence = index[row + 3] + index[row + 4] * 0x100000000
+  return [key, sequence, JSON.parse(bytes.toString('utf8', start, end))]
+}

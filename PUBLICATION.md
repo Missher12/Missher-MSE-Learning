@@ -1,5 +1,13 @@
 # 发布记录
 
+## 2.0.4
+
+已适配 DSH 0.3.0-rc.4（预发布版）。中文别名按首字筛选，再按原词表顺序应用。缓存命中时只更新访问顺序。对已由 Rust 校验的有序页，需要的键不超过页内行数的 1/16 时，JavaScript 通过二分查找读取对应行。
+
+24,000 条合成经验的常见中文查询，独立进程对照的完整热召回中位数从 329 ms 降到 260 ms。小库和未命中没有稳定提速。沿用原 Rust/WASM、JS 回退、配置、学习库格式与预算，无需迁移数据。
+
+[正式安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.4/missher-dsh-mse-learning-2.0.4.tgz) · [校验文件](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.4/SHA256SUMS) · [验证方法和限制](VALIDATION.md)
+
 ## 2.0.3
 
 **已支持最新版 DSH（0.3.0-rc.2）**。[DSH 0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) 是宿主预发布版。MSE 2.0.3 在 Intel Mac 上验证了设置、学习与召回。

@@ -1,12 +1,14 @@
 # MSE Learning
 
-**MSE 2.0.3 supports the latest DSH preview, [0.3.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2).** Settings, learning and recall were tested on an Intel Mac.
+**MSE 2.0.4 supports the DSH 0.3.0-rc.4 preview.** Testing used an isolated DSH Web host on an Intel Mac.
 
-**2.0.3** centers numbers and units together and aligns the stepper buttons. Press Esc to return from model settings. The activity palette opens in place without moving the heatmap.
+**2.0.4** speeds up Chinese recall in large libraries. JavaScript now narrows alias matching, updates the cache more efficiently and searches sparse results in the existing Rust/WASM index. The JavaScript fallback remains available. Small libraries and queries with no matches may see little change.
 
-[Download 2.0.3](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.3/missher-dsh-mse-learning-2.0.3.tgz) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.3/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
+[Download 2.0.4](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.4/missher-dsh-mse-learning-2.0.4.tgz) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.4/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
+
+**2.0.3** centers numbers and units together and aligns the stepper buttons. Press Esc to return from model settings. The activity palette opens in place without moving the heatmap.
 
 **2.0.2** Filter experiences directly in Self-evolution and press Esc to return from details. Enter the daily summary time on the hour, for example `09:00`. Tested in isolated DSH 0.3.0-rc.1 and rc.2 web profiles.
 

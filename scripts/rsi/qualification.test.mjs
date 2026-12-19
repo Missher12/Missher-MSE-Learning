@@ -22,7 +22,12 @@ test('a release with the same selector must still establish a gain on its curren
     const compatible=verifyRecallQualification(copy)
     assert.equal(compatible.ok,true)
     // The current release registers ITS OWN reviewed tuple; the frozen identity above is unchanged.
-    assert.equal(compatible.compatibility,'analyzer-memo-and-normalization-prefilter-v1')
+    assert.equal(compatible.compatibility,'indexed-cjk-and-lru-v1')
+    const analyzer=join(copy,'src/recall.mjs')
+    const reviewed=readFileSync(analyzer,'utf8')
+    writeFileSync(analyzer,reviewed+'\n')
+    assert.equal(verifyRecallQualification(copy).reason,'source_digest')
+    writeFileSync(analyzer,reviewed)
     const evolution=join(copy,'rebuild/evolution.mjs')
     const evolutionSource=readFileSync(evolution,'utf8')
     writeFileSync(evolution,evolutionSource+'\n')

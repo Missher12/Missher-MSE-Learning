@@ -128,12 +128,62 @@ const cjkForms = ALIAS_GROUPS.flatMap(group => group.forms
   .filter(form => /[\u3400-\u9fff]/u.test(form) && [...form].length >= 2)
   .map(form => [form, group]))
 
+// Candidate lookup uses UTF-16 units, as String.includes does. Keep dictionary order
+// when applying matches: the alias limit is checked *after* each original iteration.
+const formsByInitial = new Map()
+for (const [index, [form]] of cjkForms.entries()) {
+  const initial = form.charCodeAt(0)
+  if (!formsByInitial.has(initial)) formsByInitial.set(initial, [])
+  formsByInitial.get(initial).push(index)
+}
+
+function appendCjkAliases(text, aliases) {
+  if (aliases.length >= MAX_ALIASES) {
+    // Word segmentation can fill the list before the first substring check.
+    const [form, group] = cjkForms[0]
+    if (!aliases.includes(group.id) && text.includes(form)) aliases.push(group.id)
+    return
+  }
+  const matches = new Set()
+  for (let offset = 0; offset < text.length; offset++) {
+    const forms = formsByInitial.get(text.charCodeAt(offset))
+    if (forms === undefined) continue
+    for (const index of forms) {
+      if (text.startsWith(cjkForms[index][0], offset)) matches.add(index)
+    }
+  }
+  for (const index of [...matches].sort((a, b) => a - b)) {
+    const id = cjkForms[index][1].id
+    if (!aliases.includes(id)) aliases.push(id)
+    if (aliases.length >= MAX_ALIASES) break
+  }
+}
+
 // One code point: a lone BMP unit or a single well-formed surrogate pair.
 const isSingleCodePoint = text => text.length === 1
   || (text.length === 2 && text.charCodeAt(0) >= 0xd800 && text.charCodeAt(0) <= 0xdbff
     && text.charCodeAt(1) >= 0xdc00 && text.charCodeAt(1) <= 0xdfff)
 
 const cache = new Map()
+// Keep recency independent of Map's hash chains. Frequent hits on the same short
+// applicability must not create long chains of deleted entries in the table.
+const head = {}
+head.next = head.prev = head
+
+function unlink(node) {
+  node.prev.next = node.next
+  node.next.prev = node.prev
+}
+
+function touch(node) {
+  if (node === head.prev) return
+  if (node.prev) unlink(node)
+  node.prev = head.prev
+  node.next = head
+  head.prev.next = node
+  head.prev = node
+}
+
 let cacheBytes = 0
 const MAX_WORDS = 24
 const MAX_ALIASES = 12
@@ -162,12 +212,14 @@ function viewCacheWeight(text, view) {
 function rememberView(text, view) {
   const weight = viewCacheWeight(text, view)
   if (weight > CACHE_BYTES_LIMIT) return view
-  cache.set(text, { view, weight })
+  const node = { text, view, weight, prev: null, next: null }
+  cache.set(text, node)
+  touch(node)
   cacheBytes += weight
   while (cache.size > CACHE_ITEM_LIMIT || cacheBytes > CACHE_BYTES_LIMIT) {
-    const oldestKey = cache.keys().next().value
-    const oldest = cache.get(oldestKey)
-    cache.delete(oldestKey)
+    const oldest = head.next
+    unlink(oldest)
+    cache.delete(oldest.text)
     cacheBytes -= oldest.weight
   }
   return view
@@ -272,8 +324,7 @@ function cjkRuns(text) {
 export function analyze(text) {
   const cached = cache.get(text)
   if (cached !== undefined) {
-    cache.delete(text)
-    cache.set(text, cached)
+    touch(cached)
     return cached.view
   }
   const normalized = normalizeText(text)
@@ -291,18 +342,7 @@ export function analyze(text) {
     const group = aliasByForm.get(word)
     if (group && !aliases.includes(group.id)) aliases.push(group.id)
   }
-  // Multi-word CJK forms (人民币, 时间戳) never segment into one word; scan the text.
-  // A multi-word form can only occur when its FIRST code unit occurs. Building that set once is
-  // cheaper than scanning the text for all of the curated forms, and the loop keeps the original
-  // order so the alias list is identical.
-  const firstUnits = new Set()
-  for (let index = 0; index < normalized.length; index += 1) firstUnits.add(normalized[index])
-  for (const [form, group] of cjkForms) {
-    if (!aliases.includes(group.id) && firstUnits.has(form[0]) && normalized.includes(form)) {
-      aliases.push(group.id)
-    }
-    if (aliases.length >= MAX_ALIASES) break
-  }
+  appendCjkAliases(normalized, aliases)
   const semantic = []
   for (const word of words) {
     const group = aliasByForm.get(word)

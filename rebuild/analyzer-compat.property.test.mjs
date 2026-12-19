@@ -53,3 +53,25 @@ test('format and whole-word checks are unchanged when they skip unnecessary segm
     }
   }
 })
+
+test('overlapping CJK aliases keep dictionary priority even when text order is reversed', () => {
+  const pads = Array.from({ length: 24 }, (_, i) => 'filler' + i).join(' ')
+  const forms = ALIAS_GROUPS.flatMap(group => group.forms
+    .filter(form => /[\u3400-\u9fff]/u.test(form) && [...form].length >= 2)
+    .map(form => [form, group.id]))
+  for (let i = 0; i < forms.length; i += 3) {
+    const tail = forms.slice(i, i + 32).reverse().map(([form]) => form + form).join(' ')
+    const expected = [...new Set(forms.filter(([form]) => tail.includes(form)).map(([, id]) => id))].slice(0, 12)
+    assert.deepEqual(analyze(pads + ' ' + tail).semantic, [...expected, ...analyze(pads).semantic])
+  }
+})
+
+test('touching a non-newest view preserves it across eviction and evicts the oldest untouched view', async () => {
+  const { analyze: fresh } = await import('../src/recall.mjs?property-lru-order')
+  const a = fresh('firstword'), b = fresh('nextword')
+  for (let i = 2; i < 16384; i++) fresh('short' + i)
+  assert.equal(fresh('firstword'), a)
+  fresh('one-more')
+  assert.equal(fresh('firstword'), a)
+  assert.notEqual(fresh('nextword'), b)
+})
