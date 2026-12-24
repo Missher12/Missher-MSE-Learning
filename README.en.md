@@ -1,10 +1,12 @@
 # MSE Learning
 
-**MSE 2.0.5 supports the DSH 0.3.0-rc.4 preview.** Testing used an isolated DSH Web host on an Intel Mac.
+**2.0.6 adds manual paired checks.** In an isolated DSH profile with adaptive mode enabled, use `/mse --rsi budget cold` to check one method in 48 calls, including screening and confirmation. With no saved methods, MSE runs a labeled synthetic example. Ordinary checks keep their existing order. The experiment makes no model calls. [Commands and scope in Chinese](docs/RSI-CHECK.md)
+
+**MSE 2.0.6 supports the DSH 0.3.0-rc.4 preview.** Testing used an isolated DSH Web host on an Intel Mac.
 
 **2.0.4** speeds up Chinese recall in large libraries. JavaScript now narrows alias matching, updates the cache more efficiently and searches sparse results in the existing Rust/WASM index. The JavaScript fallback remains available. Small libraries and queries with no matches may see little change.
 
-[Download 2.0.5](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.5/missher-dsh-mse-learning-2.0.5.tgz) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.5/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
+[Download 2.0.6](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.6/missher-dsh-mse-learning-2.0.6.tgz) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.6/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 

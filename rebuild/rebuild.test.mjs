@@ -1655,7 +1655,10 @@ test('UI wiring: six-tab design, full contributions, gated binding, real data re
     assert.equal(clientModule.__test.en.saveSettings, 'Save settings')
     assert.equal(clientModule.__test.en.cancelChanges, 'Cancel changes')
     const style = clientModule.__test.STYLE
-    assert.doesNotMatch(style, /gradient\(|backdrop-filter|box-shadow|scrollbar-width|::-webkit-scrollbar|overflow(?:-[xy])?:\s*(?:auto|scroll)/iu)
+    assert.doesNotMatch(style, /gradient\(|backdrop-filter|box-shadow|scrollbar-width:(?!none)|overflow(?:-[xy])?:\s*(?:auto|scroll)/iu)
+    assert.match(style, /\[data-mse-scroll-owner\]\{scrollbar-width:none;-ms-overflow-style:none\}/u)
+    for (const item of style.matchAll(/::-webkit-scrollbar\{([^}]+)\}/gu)) assert.equal(item[1], 'display:none;width:0;height:0')
+    assert.ok(style.includes('[data-mse-scroll-owner]::-webkit-scrollbar{display:none;width:0;height:0}'))
     for (const size of [16, 24, 32, 40]) assert.ok(style.includes(`--sz-${size}:${size}px`))
     for (const gap of [0, 4, 8, 12, 16, 24, 32]) assert.ok(style.includes(`--sp-${gap}:${gap}px`))
     assert.match(style, /--r-group:16px;--r-group-row:max\(0px,calc\(var\(--r-group\) - var\(--sp-4\)\)\)/u)

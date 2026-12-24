@@ -25,6 +25,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { canInspect, inspectSource } from './session-observation.mjs'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { FAILURE_LESSON_MAX_BYTES } from '../src/failure-lessons.mjs'
 import { usageTokens } from '../adapters/dsh/usage.mjs'
@@ -872,6 +873,156 @@ export function apply(ctx, config = {}) {
       throw error
     }
   }
+  // Opt-in experiment, valid only for this plugin instance. No model, no
+  // arbitrary code, and no access to prompts or the history of the user.
+  let studyReceipt = null
+  let budgetReceipt = null
+  let budgetProgress = null
+  let coldProgress = null
+  const budgetActions = ['budget', 'budget archive', 'budget cold', 'budget cold archive']
+  // Method research is human-triggered. Never expose a path, script, test
+  // input or evaluator through a model tool or the human control channel.
+  function experimentRoot() {
+    if (typeof ctx.dshHomePath !== 'function') return null
+    const path = ctx.dshHomePath('mse-experiments')
+    return typeof path === 'string' && resolve(path) === resolve(dirname(stateRoot), 'mse-experiments')
+      && resolve(stateRoot) !== resolve(path) ? path : null
+  }
+  const experiment = async (input, invocation) => {
+    const reject = code => ({ ok: false, code })
+    if (disposed) return reject('inactive')
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(key => !['action', 'expected'].includes(key))) return reject('invalid')
+    const { action, expected } = input
+    const budgeting = Boolean(invocation) && budgetActions.includes(action)
+    if (!budgeting && !['status', 'run', 'step', 'verify', 'rollback', 'restore', 'stop'].includes(action)) return reject('invalid')
+    if (action === 'stop') {
+      if (running?.method) running.lifetime.abort()
+      return { ok: true, stopping: !!running?.method }
+    }
+    const read = action === 'status'
+    if (!read && !invocation && !(Number.isSafeInteger(expected) && expected >= 0)) return reject('invalid')
+    if (!read && (running || foregroundTurns.size)) return reject('busy')
+    const work = read ? null : { kind: 'manual-command', method: true, stage: 'start',
+      at: Date.now(), lifetime: new AbortController() }
+    if (work) running = work
+    try {
+      const root = experimentRoot()
+      if (!root) return reject('unavailable')
+      // The historical runner inspects its schema with planner calls on
+      // first import. A paid validation must have no implicit warm-up.
+      const run = budgeting ? null : (await import('./method-runner.mjs')).run
+      if (read) {
+        const result = await run(root, action)
+        return { ok: true, ...result, busy: !!running?.method, stage: running?.method ? running.stage : null }
+      }
+      const signal = invocation?.signal ? AbortSignal.any([work.lifetime.signal, invocation.signal]) : work.lifetime.signal
+      const guard = () => {
+        if (disposed || signal.aborted || running !== work || foregroundTurns.size || Date.now() - work.at > 90000)
+          throw Error('interrupted')
+        refreshSettings()
+        if (!engine.settingsEnabled || engine.improvementMode !== 'adaptive' || engine.paused ||
+            (invocation && manualWorkspace(invocation.agent.session) === null)) throw Error('inactive')
+      }
+      guard()
+      if (budgeting) {
+        work.stage = 'budget'
+        const { checkBudget, summarize } = await import('./budget-service.mjs')
+        const cold = action === 'budget cold' || action === 'budget cold archive'
+        const { receipt, next } = await checkBudget(root, action, { signal, guard, progress: cold ? coldProgress : budgetProgress })
+        guard()
+        if (cold) coldProgress = next
+        else budgetProgress = next
+        budgetReceipt = receipt
+        return { ok: true, summary: summarize(receipt) }
+      }
+      const result = await run(root, action, { expected, signal, guard, progress: stage => {
+        if (stage === 'saved') studyReceipt = null
+        work.stage = stage
+      } })
+      if (action === 'rollback' || action === 'restore') studyReceipt = null
+      return { ok: true, ...result, busy: false, stage: null }
+    } catch (e) {
+      return reject(['inactive', 'interrupted', 'empty', 'full', 'version-mismatch', 'changed', 'worker', 'missing-screen', 'checked'].includes(e?.message)
+        ? e.message : 'evidence')
+    } finally {
+      if (work && running === work) running = null
+    }
+  }
+  const methodCommand = async (invocation, input) => {
+    const action = input === '--rsi' ? 'status' : input.replace(/^--rsi\s+/u, '')
+    const result = await experiment({ action }, invocation)
+    if (!result.ok) {
+      if (result.code === 'checked' && action === 'budget cold') {
+        return { kind: 'success', text: '本次已逐一复核全部方法。可用 /mse --rsi budget cold archive 重新检查。' }
+      }
+      if (result.code === 'checked') return { kind: 'success', text: '本次已检查全部可用方法。可用 /mse --rsi budget archive 重新复核。' }
+      const reasons = { busy: '当前有任务，请空闲时再试。', inactive: '请启用自适应且解除暂停。',
+        interrupted: '实验已中止，仅保留此前已验证的步骤。', empty: '没有可执行的撤回或恢复。',
+        invalid: '可用 /mse --rsi status、step、run、verify、stop、rollback、restore、' + budgetActions.join('、') + '。',
+        changed: '实验记录已变更，请重新查看。', 'version-mismatch': '实验与当前方法版本不匹配。',
+        'missing-screen': '当前方法缺少可核对的单改记录。', full: '实验记录已满。' }
+      return { kind: 'error', text: reasons[result.code] || '无法核验实验记录，已停止。' }
+    }
+    if (budgetActions.includes(action)) return { kind: 'success', text: result.summary }
+    if (action === 'stop') return { kind: 'success', text: result.stopping ? '正在停止实验。' : '当前没有进行中的实验。' }
+    const v = result.view
+    const summary = ['已保留 ' + v.methods.length + '/' + v.limit + ' 个实验方法，每组 48 题。']
+    if (v.after !== null) summary.push('内部检出 ' + v.before + ' → ' + v.after + '。')
+    if (result.verification) summary.push('复核通过 ' + result.verification.checks + ' 项，历史回归 ' + result.verification.legacy + ' 项。')
+    if (result.busy) summary.push('实验进行中。')
+    if (v.stop) summary.push(({ budget: '已达到本轮上限。', 'rolled-back': '已撤回，使用 restore 恢复。',
+      'no-gain': '未发现新收益。', 'failed-transfer': '未通过迁移验证。' })[v.stop])
+    if (!v.methods.length && !v.stop && !result.busy) summary.push('使用 /mse --rsi run 开始。')
+    return { kind: 'success', text: summary.join('') }
+  }
+  const runStudy = async (invocation, input) => {
+    const fail = text => ({ kind: 'error', text })
+    const ok = text => ({ kind: 'success', text })
+    if (input === '--self-check --status')
+      return ok(studyReceipt ? studyReceipt.summary : '当前没有实验方案。')
+    if (!['--self-check --research', '--self-check --probe', '--self-check --reset'].includes(input))
+      return fail('可使用 /mse --self-check --research、--probe、--status 或 --reset。未写入经验。')
+    if (running || foregroundTurns.size) return fail('当前有任务，未开始实验。')
+    if (input === '--self-check --reset') {
+      studyReceipt = null
+      return ok('已清除本次实验结果。')
+    }
+    const work = { kind: 'manual-command', at: Date.now(), lifetime: new AbortController() }
+    running = work
+    const guard = () => {
+      if (disposed || work.lifetime.signal.aborted || invocation.signal?.aborted || running !== work ||
+          foregroundTurns.size || Date.now() - work.at > 15000) throw Error('interrupted')
+    }
+    const check = () => {
+      guard()
+      refreshSettings()
+      if (!engine.settingsEnabled || engine.improvementMode !== 'adaptive' || engine.paused ||
+          manualWorkspace(invocation.agent.session) === null) throw Error('inactive')
+    }
+    try {
+      check()
+      const { checkSuite } = await import('./order.mjs')
+      check()
+      if (input === '--self-check --probe') {
+        if (!studyReceipt) return fail('请先完成一次 --research。')
+        const result = checkSuite(studyReceipt.report.suite)
+        check()
+        return result.failures.length ? fail('发现未通过的检查，未采用方案。') : ok('复测 48 项通过，学习库未写入。')
+      }
+      if (studyReceipt) return ok(studyReceipt.summary)
+      const root = experimentRoot()
+      const verified = root ? await (await import('./method-runner.mjs')).currentStudy(root, guard)
+        : await (await import('./order-review.mjs')).inspect({ guard })
+      check()
+      studyReceipt = verified
+      return ok(verified.summary)
+    } catch (error) {
+      return fail(error?.message === 'inactive' ? '实验需要启用自适应且未暂停。' : '实验中止，未替换结果。')
+    } finally {
+      if (running === work) running = null
+    }
+  }
   const executeManualCommand = async invocation => {
     const session = invocation?.agent?.session
     const turnState = latestCommandTurn(session)
@@ -884,6 +1035,8 @@ export function apply(ctx, config = {}) {
     // The commands SDK keeps the one separator after `/mse` in rawInput. Remove that
     // delimiter only; any further whitespace belongs to the user's literal rule text.
     if (/^[\t\n\r ]/u.test(rawInput)) rawInput = rawInput.slice(1)
+    if (/^--rsi/iu.test(rawInput.trim())) return methodCommand(invocation, rawInput.trim())
+    if (/^--self-check(?:\s|$)/u.test(rawInput.trim())) return runStudy(invocation, rawInput.trim())
     let globalScope = false
     if (/^--global(?:[\t\n\r ]|$)/u.test(rawInput)) {
       globalScope = true
@@ -1431,7 +1584,7 @@ export function apply(ctx, config = {}) {
     const sessionQueryFiber = ctx.inject(['sessionQuery', 'sessionPersistence'], runtimeCtx => {
       const query = runtimeCtx?.sessionQuery
       const persistence = runtimeCtx?.sessionPersistence
-      if (typeof query?.inspectSession !== 'function' || typeof persistence?.stat !== 'function') return
+      if (!canInspect(query) || typeof persistence?.stat !== 'function') return
       sessionQuery = query
       sessionPersistence = persistence
       runtimeCtx.effect?.(() => () => {
@@ -1465,7 +1618,7 @@ export function apply(ctx, config = {}) {
   async function recoverPendingCorrectionRoutes() {
     const query = sessionQuery
     const persistence = sessionPersistence
-    if (typeof query?.inspectSession !== 'function' || typeof persistence?.stat !== 'function') return
+    if (!canInspect(query) || typeof persistence?.stat !== 'function') return
     const candidates = engine.pendingCorrectionRouteSources(routeRecoveryAttempted)
     const sessionId = candidates[0]?.sessionId
     if (sessionId === undefined) return
@@ -1524,7 +1677,7 @@ export function apply(ctx, config = {}) {
       let recovered = []
       let completedInspection = false
       try {
-        recovered = await query.inspectSession(sessionId, session => {
+        recovered = await inspectSource(query, sessionId, session => {
           const cwd = cwdOf(session)
           const cwdIdentity = routeCwdIdentity(cwd, statRoot)
           if (sessionIdOf(session) !== sessionId || cwdIdentity === null || cwdIdentity !== statCwdIdentity) return []
@@ -1532,7 +1685,7 @@ export function apply(ctx, config = {}) {
             routeCwdIdentity(candidate.cwd, statRoot) === cwdIdentity)
           return sourceTurnRoutes(session, sessionCandidates, controller.signal)
             .map(record => ({ ...record, sourceCwdIdentity: cwdIdentity }))
-        }, controller.signal)
+        }, controller.signal, SOURCE_ROUTE_SCAN_LIMIT)
         completedInspection = true
       } catch { completedInspection = !controller.signal.aborted }
       const freshRoots = currentRoots()
@@ -2466,6 +2619,7 @@ export function apply(ctx, config = {}) {
       } else if (previousTurn === turnId) {
         closeMidTurnState(midTurnKey(sessionId, turnId))
       }
+      if (running?.method) running.lifetime.abort()
       foregroundTurns.set(sessionId, String(event.data.turn))
       routeRecoveryController?.abort()
     }
@@ -2782,7 +2936,9 @@ export function apply(ctx, config = {}) {
 
   // ── host surfaces: core service + typed Remotes (the released registration pattern) ────────
   if (typeof ctx.provide === 'function') {
-    ctx.provide('mseRebuild', { engine, stateRoot,
+    ctx.provide('mseRebuild', { engine, stateRoot, experiment,
+      studyReceipt: () => structuredClone(studyReceipt),
+      budgetReceipt: () => structuredClone(budgetReceipt),
       statusView,
       allowRetry: ticket => engine.allowRetry(ticket) })
   }

@@ -1,3 +1,4 @@
+const testRoot = ctx => ctx.root ?? ctx
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
@@ -17,7 +18,7 @@ test('native events expose bounded RSI pending, settlement, refusal and restart 
   try {
     trainApiPolicy(fixture)
     const makeContext = async () => {
-      const ctx = new Context().root
+      const ctx = testRoot(new Context())
       ctx.provide('agents', {})
       ctx.provide('tools', {})
       ctx.provide('llm', { async * stream() { throw new Error('provider must remain unused') } })
@@ -156,7 +157,7 @@ test('same-turn adapter reload restores an in-flight adaptive probe without rein
   let secondFiber
   try {
     const makeContext = async () => {
-      const ctx = new Context().root
+      const ctx = testRoot(new Context())
       ctx.provide('agents', {})
       ctx.provide('tools', {})
       ctx.provide('llm', { async * stream() { throw new Error('provider must remain unused') } })

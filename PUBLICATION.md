@@ -1,5 +1,11 @@
 # 发布记录
 
+## 2.0.6
+
+支持 DSH 0.3.0-rc.4。新增手动触发的自主实验和配对验证。可在隔离工作区用 `/mse --rsi budget cold` 在 48 次调用内从头复核一个方法。已有的单项检查档案也可以通过 `/mse --rsi budget` 复用。普通检查沿用原有题序。
+
+[安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.6/missher-dsh-mse-learning-2.0.6.tgz) · [SHA-256](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.6/SHA256SUMS) · [实验说明](docs/RSI-CHECK.md) · [验证范围](VALIDATION.md)
+
 ## 2.0.4
 
 已适配 DSH 0.3.0-rc.4（预发布版）。中文别名按首字筛选，再按原词表顺序应用。缓存命中时只更新访问顺序。对已由 Rust 校验的有序页，需要的键不超过页内行数的 1/16 时，JavaScript 通过二分查找读取对应行。

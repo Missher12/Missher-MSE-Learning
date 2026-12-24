@@ -72,6 +72,12 @@ export class MseRebuildControl extends TypertRemoteService {
     return core.allowRetry(typeof input?.ticket === 'string' ? input.ticket : '')
   }
 
+  async experiment(input) {
+    const core = this.core()
+    if (typeof core?.experiment !== 'function') return { ok: false, code: 'core_unavailable' }
+    return core.experiment(input)
+  }
+
   /** Run a real deterministic checker and bind the objective result to one injected version. */
   async runCheck(input) {
     input ??= {}
@@ -94,7 +100,7 @@ export class MseRebuildControl extends TypertRemoteService {
 }
 
 const STATUS_ENDPOINTS = ['status']
-const CONTROL_ENDPOINTS = ['pause', 'retryRequest', 'runCheck']
+const CONTROL_ENDPOINTS = ['pause', 'retryRequest', 'runCheck', 'experiment']
 for (const method of STATUS_ENDPOINTS) markRemote(MseRebuildStatus, method)
 for (const method of CONTROL_ENDPOINTS) markRemote(MseRebuildControl, method)
 

@@ -1,10 +1,12 @@
 # MSE Learning
 
-**MSE 2.0.5 已适配 DSH 0.3.0-rc.4（预发布版）**。验证环境为 Intel Mac 上的隔离 DSH Web 宿主。
+**2.0.6 新增手动配对验证。** 在隔离 DSH 的自适应模式中，打开「自我进化 → 学习状态 → 自主实验」，或输入 `/mse --rsi budget cold`，用 48 次调用核对一个方法。没有保存的方法时会用合成样例演练。普通检查顺序不变，实验不调用在线模型。[命令和验证范围](docs/RSI-CHECK.md)
+
+**MSE 2.0.6 已适配 DSH 0.3.0-rc.4（预发布版）**。验证环境为 Intel Mac 上的隔离 DSH Web 宿主。
 
 **2.0.4** 加快大库中文召回。JavaScript 优化了别名匹配、缓存更新和稀疏命中时的索引查询，沿用原 Rust/WASM 读取器和 JavaScript 回退。小库和未命中查询的耗时可能变化很小。
 
-[下载 2.0.5 安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.5/missher-dsh-mse-learning-2.0.5.tgz) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.5/docs/RSI-TRIAL.md) · [验证记录](VALIDATION.md)
+[下载 2.0.6 安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.6/missher-dsh-mse-learning-2.0.6.tgz) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.6/docs/RSI-TRIAL.md) · [验证记录](VALIDATION.md)
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 

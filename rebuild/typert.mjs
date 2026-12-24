@@ -30,10 +30,11 @@ const STATUS_METHODS = ['status']
 const STATUS_SIGNATURES = {
   status: 'status(input?: MseRebuildStatusRequest): Promise<MseRebuildStatusView>',
 }
-const CONTROL_METHODS = ['pause', 'retryRequest', 'runCheck']
+const CONTROL_METHODS = ['pause', 'retryRequest', 'runCheck', 'experiment']
 const CONTROL_SIGNATURES = {
   pause: 'pause(input: MseRebuildControlRequest): Promise<MseRebuildControlResult>',
   retryRequest: 'retryRequest(input: MseRebuildControlRequest): Promise<MseRebuildControlResult>',
+  experiment: 'experiment(input: MseRebuildControlRequest): Promise<MseRebuildControlResult>',
   runCheck: 'runCheck(input: MseRebuildControlRequest): Promise<MseRebuildControlResult>',
 }
 

@@ -1,3 +1,4 @@
+const testRoot = ctx => ctx.root ?? ctx
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
@@ -41,7 +42,7 @@ export async function createManualCommandHarness({ output = '{"status":"save","t
   const calls = []
   let resumeModel = null
   const modelGate = waitForModel ? new Promise(resolve => { resumeModel = resolve }) : null
-  const context = new Context().root
+  const context = testRoot(new Context())
   context.provide('agents', {})
   context.provide('tools', {})
   context.provide('llm', { async * stream(options) {

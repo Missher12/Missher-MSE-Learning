@@ -3,14 +3,14 @@
 <h1>MSE Learning · 自我进化</h1>
 
 <p><strong>已适配 DSH 0.3.0-rc.4（预发布版）</strong></p>
-<p>大库中文召回提速。已在 Intel Mac 的隔离 DSH Web 宿主验证。</p>
+<p>支持手动配对验证。普通检查顺序不变。已在 Intel Mac 的隔离 DSH Web 宿主验证。</p>
 
 <p><img src="../docs/images/cover-v2.webp" alt="MSE Learning · 持久学习（品牌插画）" width="100%"></p>
 
 <p>让长期纠正和失败经验，在后续相关任务中派上用场。</p>
 
 <p>
-  <a href="https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v2.0.5"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-2.0.5-4D6BFE?style=flat-square" alt="版本: 2.0.5"></a>
+  <a href="https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v2.0.6"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-2.0.6-4D6BFE?style=flat-square" alt="版本: 2.0.6"></a>
   <a href="https://github.com/Missher12/Missher-MSE-Learning"><img src="https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E4%B8%AD%E6%96%87-4D6BFE?style=flat-square" alt="文档: 中文"></a>
   <a href="https://github.com/Missher12/Missher-MSE-Learning/blob/main/LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-6B7280?style=flat-square" alt="许可: MIT"></a>
 </p>
@@ -22,7 +22,7 @@
 ---
 
 <!-- current-source -->
-**2.0.5** · [分支 `main`](https://github.com/Missher12/Missher-MSE-Learning/tree/main) · [下载安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.5/missher-dsh-mse-learning-2.0.5.tgz) · [发布说明](https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v2.0.5)
+**2.0.6** · [自主实验与配对验证](../docs/RSI-CHECK.md) · [分支 `main`](https://github.com/Missher12/Missher-MSE-Learning/tree/main) · [下载安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.6/missher-dsh-mse-learning-2.0.6.tgz) · [发布说明](https://github.com/Missher12/Missher-MSE-Learning/releases/tag/v2.0.6)
 <!-- /current-source -->
 
 ## 功能一览

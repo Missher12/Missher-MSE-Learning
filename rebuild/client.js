@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
       'MseRebuildStatusRequest', 'MseRebuildStatusView')) }
   // A second contribution MUST carry a different package label; the label is local identity.
   const CONTROL_CONTRIB = { package: `${BUNDLE}-control`,
-    descriptors: ['pause', 'retryRequest', 'runCheck'].map(method => descriptor('mseRebuildControl', method,
+    descriptors: ['pause', 'retryRequest', 'runCheck', 'experiment'].map(method => descriptor('mseRebuildControl', method,
       'MseRebuildControlRequest', 'MseRebuildControlResult')) }
 
   const zh = {
@@ -867,6 +867,29 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
 .mse-details .mse-activity-header:has([data-open=true]) h2{display:none}
 }
 
+.mse-details,.mse-details :is(.mse-pane,.mse-subpage,.mse-method),[data-mse-scroll-owner]{scrollbar-width:none;-ms-overflow-style:none}
+.mse-details::-webkit-scrollbar,.mse-details :is(.mse-pane,.mse-subpage,.mse-method)::-webkit-scrollbar,[data-mse-scroll-owner]::-webkit-scrollbar{display:none;width:0;height:0}
+.mse-details .mse-method{font-variant-numeric:tabular-nums}
+.mse-details .mse-method-note{color:var(--secondary);font-size:13px;line-height:20px}
+.mse-details .mse-method-line{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-8);margin:var(--sp-24) 0 var(--sp-4)}
+.mse-details .mse-method-line strong{font-weight:550}
+.mse-details .mse-method-line span{white-space:nowrap;flex:none}
+.mse-details .mse-method-progress,.mse-details .mse-method-buttons{display:flex;gap:var(--sp-4);margin:var(--sp-8) 0 var(--sp-16)}
+.mse-details .mse-method-progress span{flex:1;height:4px;background:var(--dsw-alias-border-l2);border-radius:2px}
+.mse-details .mse-method-progress span[data-done=true]{background:var(--ink)}
+.mse-details .mse-method-buttons{flex-wrap:wrap;gap:var(--sp-8)}
+.mse-details .mse-method-buttons button{width:fit-content;min-height:32px;padding:0 var(--sp-12);border:1px solid var(--dsw-alias-settings-card-stroke);border-radius:12px;background:var(--dsw-alias-settings-card-fill)}
+.mse-details .mse-method-buttons button:hover{background:var(--hover)}
+.mse-details .mse-method-buttons .mse-method-primary{color:var(--panel);background:var(--ink);border-color:var(--ink)}
+.mse-details .mse-method-buttons .mse-method-primary:hover{background:var(--ink);opacity:.88}
+.mse-details .mse-method ol{list-style:none;margin:var(--sp-16) 0 0;padding:0}
+.mse-details .mse-method li{border-top:1px solid var(--dsw-alias-border-l2);padding:var(--sp-16) 0}
+.mse-details .mse-method li .mse-method-line{margin:0 0 var(--sp-4)}
+.mse-details .mse-method li .mse-method-note{margin-top:var(--sp-4)}
+@media(prefers-reduced-motion:no-preference){
+.mse-details .mse-method-progress span{transition:background .2s ease}
+.mse-details .mse-method-buttons button:active{transform:scale(.97)}
+}
 `
 
   const row = (key, title, hint, side, options = {}) => h('div', { key,
@@ -1115,6 +1138,166 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     ])
   }
 
+  // Mounted only while this drill-in is open. Poll only during work.
+  function MethodLab({ control, locale }) {
+    const t = (zh, en) => locale === 'en' ? en : zh
+    const [state, update] = React.useState(null)
+    const [pending, setPending] = React.useState(null)
+    const [message, notify] = React.useState('')
+    const [problem, fail] = React.useState('')
+    const ticket = React.useRef(0)
+    const actions = React.useRef(null)
+    const refocus = React.useRef(false)
+    const status = () => callRemote(control, 'experiment', { action: 'status' })
+    const reason = code => ({
+      busy: t('有任务在运行，空闲时再试。', 'Try again when the host is idle.'),
+      inactive: t('请先启用自适应并解除暂停。', 'Enable adaptive learning and resume first.'),
+      changed: t('另一处已更新实验，已重新读取。', 'This experiment changed elsewhere. Refreshed.'),
+      interrupted: t('已中止，仅保留已验证的步骤。', 'Interrupted. Verified steps are kept.'),
+      'version-mismatch': t('实验记录与当前插件版本不匹配。', 'The journal belongs to another revision.'),
+      full: t('实验记录已满。', 'Experiment journal is full.'),
+      evidence: t('记录未通过校验，已停止。', 'Journal check failed. Stopped.'),
+    })[code] || t('无法完成实验，请重新读取状态。', 'Unable to finish. Refresh experiment status.')
+    const v = state?.view
+    const busy = Boolean(pending || state?.busy)
+    React.useEffect(() => {
+      if (refocus.current && document.activeElement === document.body)
+        actions.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+      if (!busy) refocus.current = false
+    }, [busy])
+    async function act(action) {
+      refocus.current = !!actions.current?.contains(document.activeElement)
+      const id = ++ticket.current
+      setPending(action)
+      fail('')
+      notify('')
+      try {
+        const result = await callRemote(control, 'experiment', { action, expected: v.sequence })
+        if (ticket.current !== id) return
+        if (action === 'stop') {
+          const next = await status()
+          if (ticket.current !== id) return
+          update(next)
+          notify(t('停止后仅保留已验证的步骤。', 'Only verified steps are kept on stop.'))
+        } else {
+          update(result)
+          if (result.verification) {
+            const { checks, legacy } = result.verification
+            notify(t('复核通过 ' + checks + ' 项，历史回归 ' + legacy + ' 项。', checks + ' checks and ' + legacy + ' regressions passed.'))
+          } else if (action === 'rollback') notify(t('已撤回上一步。', 'Last step rolled back.'))
+          else if (action === 'restore') notify(t('已重新验证并恢复。', 'Rechecked and restored.'))
+        }
+      } catch (e) {
+        if (ticket.current !== id) return
+        fail(reason(e.message))
+        const next = await status().catch(() => null)
+        if (ticket.current === id) update(next)
+      } finally { if (ticket.current === id) { ticket.current++; setPending(null) } }
+    }
+    React.useEffect(() => {
+      let live = true
+      const id = ticket.current
+      status().then(s => { if (live && ticket.current === id) update(s) })
+        .catch(e => { if (live && ticket.current === id) fail(reason(e.message)) })
+      return () => { live = false; ticket.current++ }
+    }, [control])
+    React.useEffect(() => {
+      if (!busy) return undefined
+      let live = true
+      let timer
+      const tick = async () => {
+        const id = ticket.current
+        const next = await status().catch(() => null)
+        if (!live) return
+        if (id === ticket.current && next) update(next)
+        timer = setTimeout(tick, 450)
+      }
+      timer = setTimeout(tick, 300)
+      return () => { live = false; clearTimeout(timer) }
+    }, [busy, control])
+    if (!v) return h('p', { role: problem ? 'alert' : 'status' }, problem || t('正在读取实验记录…', 'Reading journal…'))
+    const phase = {
+      start: t('核对上次结果', 'Checking prior evidence'),
+      search: t('寻找遗漏的条件', 'Looking for missing conditions'),
+      predicate: t('学习新的判断依据', 'Learning a new observation'),
+      validation: t('用其他任务复核', 'Checking other tasks'),
+      verify: t('重放已保留的方法', 'Replaying saved methods'),
+      saved: t('已记录这一步', 'Step recorded'),
+    }
+    const stop = {
+      budget: t('本轮已完成', 'Round complete'),
+      'no-gain': t('未找到新收益，已停止', 'No further gain'),
+      'failed-transfer': t('新方法未通过迁移验证', 'Transfer check failed'),
+      'rolled-back': t('停在撤回的位置', 'Rolled back'),
+    }
+    const names = {
+      history: t('缩减旧反例', 'Reduce an old failure'),
+      atom: t('只改变一个条件', 'Change one condition'),
+      joint: t('联动两个条件', 'Combine conditions'),
+      interaction: t('复用组合反例', 'Replay a joint exception'),
+      refute: t('用反例设计新实验', 'Build from a counterexample'),
+      predicate: t('识别反馈顺序', 'Learn a feedback pattern'),
+    }
+    const fault = {
+      'fixed-fallback': t('两种办法都被否决后仍给出提案', 'Proposal despite two vetoes'),
+      'regressed-dedup-id': t('相同编号下漏掉第二次负反馈', 'Lost a second veto under the same ID'),
+      'late-veto': t('后来的负反馈未生效', 'A later veto was ignored'),
+      'sibling-veto': t('同一编号下漏掉另一项否决', 'A related veto was lost'),
+    }
+    function insight(m) {
+      if (m.pairExample) {
+        const fields = { result: '结果', action: '动作', target: '目标', cost: '成本',
+          id: '编号', outcome: '状态', mode: '模式', verified: '核验标记' }
+        const pair = m.pairExample.map(([area, n, k]) => t(
+          (area === 'm' ? '' : (area === 'o' ? '观察' : '反馈') + (n + 1) + ' 的') + fields[k],
+          (area === 'm' ? '' : (area === 'o' ? 'observation ' : 'feedback ') + (n + 1) + ' ') + k))
+        return t(pair.join('和') + '，分别改没影响，一起改就失效。', 'Only the joint change breaks the check — ' + pair.join(' and ') + '.')
+      }
+      if (m.pattern) {
+        const words = { improved: '改善', regressed: '变差', unchanged: '不变', unknown: '未知', unverified: '未核验' }
+        return m.pattern.map(([branch, vote]) => (branch ? 'B ' : 'A ') + t(words[vote], vote)).join(' → ')
+      }
+      return null
+    }
+    const count = v.methods.length
+    const statusText = busy ? (phase[state.stage] || t('处理中…', 'Working…')) :
+      (stop[v.stop] || (count ? t('可以继续', 'Ready to continue') : t('还未开始', 'Ready')))
+    const button = (action, label, primary = false) => h('button', { key: action, type: 'button',
+      className: primary ? 'mse-method-primary' : '', 'data-method-action': action, onClick: () => act(action),
+      disabled: action === 'stop' ? pending === 'stop' : busy || (v.space === 0 && action !== 'verify') }, label)
+    return h('section', { className: 'mse-method', 'data-method-count': count, 'data-method-busy': String(busy) },
+      h('p', { className: 'mse-method-note' }, t('在合成数据上找盲区、出对照题。换到其他任务后多检出故障，且旧命中不丢，才用于自检。',
+        'Explore synthetic cases only. Use a method in self-checks when it catches more on other tasks without losing prior detections.')),
+      h('div', { className: 'mse-method-line' },
+        h('strong', { role: 'status' }, statusText),
+        h('span', null, t('保留 ', 'Saved ') + count + ' / ' + v.limit)),
+      h('div', { className: 'mse-method-progress', 'aria-hidden': true },
+        Array.from({ length: v.limit }, (_, i) => h('span', { key: i, 'data-done': String(i < count) }))),
+      h('div', { className: 'mse-method-buttons', ref: actions },
+        busy ? button('stop', t('停止', 'Stop'), true) : !v.stop && button('run', t('运行一轮', 'Run round'), true),
+        !busy && !v.stop && button('step', t('只做一步', 'Single step')),
+        !busy && v.canRestore && button('restore', t('恢复', 'Restore'), true),
+        !busy && count > 0 && button('verify', t('复核', 'Verify'), !v.canRestore && !!v.stop),
+        !busy && v.canRollback && button('rollback', t('撤回上一步', 'Roll back'))),
+      problem && h('p', { className: 'mse-error', role: 'alert' }, problem),
+      message && h('p', { role: 'status', className: 'mse-method-note' }, message),
+      count > 0 && h('div', { className: 'mse-method-line' },
+        h('strong', null, t('内部检出次数', 'Internal detections')),
+        h('span', null, v.before + ' → ' + v.after)),
+      h('p', { className: 'mse-method-note' }, t('每组 48 题。同一种故障在不同任务、不同顺序下分别计数。实验不调用模型，不写入学习库。',
+        '48 tests per group. Each task and ordering counts separately. No model calls or learning store writes.')),
+      h('ol', null, v.methods.map(m => h('li', { key: m.index },
+        h('div', { className: 'mse-method-line' },
+          h('strong', null, m.index + '. ' + names[m.source]),
+          h('span', null, '+' + m.transfer)),
+        h('p', null, m.labels.map(name => fault[name] || name).join(t('、', ', '))),
+        insight(m) && h('p', { className: 'mse-method-note' }, insight(m)),
+        h('p', { className: 'mse-method-note' },
+          m.parent > 0 && t('沿用第 ' + m.parent + ' 步 · ', 'Uses step ' + m.parent + ' · '),
+          t('单项例外 ' + m.exceptions + ' / ' + m.observed + ' · 组合例外 ' + m.pairHits + ' / ' + m.pairTrials,
+            'Single ' + m.exceptions + '/' + m.observed + ' · Paired ' + m.pairHits + '/' + m.pairTrials))))))
+  }
+
   function MsePanel(props) {
     const locale = typeof props.useLocale === 'function'
       ? props.useLocale(snapshot => snapshot.active) : props.locale
@@ -1188,6 +1371,16 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const idPrefix = surface === 'settings' ? 'mse' : 'mse-bundle'
     const [tab, setTab] = React.useState(props.initialTab ?? 'overview')
     const { root, drill, page, current } = usePages(dict)
+    // The host, not this plugin, owns scrolling. Mark only the nearest
+    // scrolling surface while this panel is actually inside it.
+    React.useEffect(() => {
+      let owner = root.current?.parentElement
+      while (owner && !['auto', 'scroll'].includes(getComputedStyle(owner).overflowY))
+        owner = owner.parentElement
+      if (!owner) return
+      owner.setAttribute('data-mse-scroll-owner', '')
+      return () => owner.removeAttribute('data-mse-scroll-owner')
+    }, [root])
     const [hourDraft, setHourDraft] = React.useState(null)
     const [reloadToken, setReloadToken] = React.useState(0)
     const [filter, setFilter] = React.useState({ type: '', status: '' })
@@ -2019,6 +2212,8 @@ window.__ModuleLoader__.load({ id: '@missher/dsh-mse-learning', factory: (requir
     const usagePanel = tab === 'usage' && view !== null ? h(React.Fragment, { key: 'usage' }, [
       view.storage?.available === false ? null : LearningOverview({ view, dict, drill,
         openLessons: () => setTab('lessons') }),
+      drill('method-lab', workflowLabel('自主实验', 'Autonomous experiments'),
+        h(MethodLab, { key: 'experiments', control, locale }), { meta: 'RSI' }),
       improvementPanel,
       preflightSummary,
       h('h2', { key: 'sec', className: 'mse-section-title' }, dict.correctionsSection),
