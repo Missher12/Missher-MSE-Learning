@@ -11,7 +11,7 @@
  * Both `rankForRecall` and `recallSelection` are deterministic functions of their inputs; the CLI
  * (scripts/replay-recall.mjs) never reads or writes the live learning library.
  */
-import { analyze, normalizeText } from '../src/recall.mjs'
+import { analyze } from '../src/recall.mjs'
 import { methodNeedsGuard, guardSummary } from './evolution.mjs'
 
 export const DEFAULT_RECALL_MAX_ENTRIES = 2
@@ -21,8 +21,21 @@ export const MAX_METHODS_PER_TURN = 2
 export const MAX_GUARDS_PER_TURN = 1
 export const MAX_RECALL_TOTAL = 3
 
-const tokensOf = text => new Set(analyze(text).keys)
-const overlap = (left, right) => [...left].filter(token => right.has(token)).length
+// analyze() emits unique bigrams. Semantic terms may repeat (alias and literal).
+// Stop at the precision caps, which are above the admission thresholds.
+function sharedBigrams(view, queryBigrams) {
+  let count = 0
+  for (const term of view.bigrams) if (queryBigrams.has(term) && ++count === 8) break
+  return count
+}
+
+function sharedStrong(view, queryStrong) {
+  let count = 0
+  for (const term of view.semantic) {
+    if (queryStrong.has(term) && !view.weak.has(term) && ++count === 5) break
+  }
+  return count
+}
 const ERROR_SEGMENTER = new Intl.Segmenter('zh', { granularity: 'word' })
 
 export const NORMALIZATION_RULE = Object.freeze({
@@ -36,7 +49,7 @@ export function normalizedView(text) {
   const view = analyze(text)
   // A view with an asserted format is fixed by the existing applicability rule.
   if (view.formats.length > 0) return view
-  const normalized = normalizeText(text)
+  const normalized = view.raw
   if (!normalized.includes(NORMALIZATION_RULE.sourceWord)) return view
   for (const term of ERROR_SEGMENTER.segment(normalized)) {
     if (!term.isWordLike || term.segment !== NORMALIZATION_RULE.sourceWord) continue
@@ -57,12 +70,13 @@ function rankWithView(entries, { prompt, scope, environment }, viewOf) {
   const queryView = viewOf(prompt)
   const queryTokens = new Set(queryView.keys)
   const queryBigrams = new Set(queryView.bigrams)
+  const queryStrong = new Set(queryView.semantic.filter(term => !queryView.weak.has(term)))
   const candidates = (entries ?? []).filter(entry => entry.status !== 'retired'
     && (entry.visibility === 'global'
       || (entry.originScope === scope && entry.originEnvironment === environment)))
   return candidates.map(entry => {
     // Exclusions are hard refusals; a match on the entry's own exclusion vocabulary ends it.
-    if (entry.exclusions !== '' && overlap(tokensOf(entry.exclusions), queryTokens) > 0) {
+    if (entry.exclusions !== '' && analyze(entry.exclusions).keys.some(key => queryTokens.has(key))) {
       return { entry, score: 0 }
     }
     // Relevance is judged over the entry's APPLICABILITY and concrete content with the
@@ -71,24 +85,22 @@ function rankWithView(entries, { prompt, scope, environment }, viewOf) {
     // bigram. A lone generic word (bash, 检查, 生成) never carries an unrelated fix.
     const body = viewOf(`${entry.applicability} ${entry.instruction} `
       + `${entry.lesson?.failurePattern ?? ''}`)
-    const sharedFormats = body.formats.filter(format => queryView.formats.includes(format)).length
-    const strongShared = body.semantic.filter(term => queryView.semantic.includes(term)
-      && !queryView.weak.has(term) && !body.weak.has(term)).length
-    const bigramShared = overlap(new Set(body.bigrams), queryBigrams)
-    const score = sharedFormats >= 1 ? 3
+    const sharedFormat = body.formats.some(format => queryView.formats.includes(format))
+    const strongShared = sharedStrong(body, queryStrong)
+    const bigramShared = sharedBigrams(body, queryBigrams)
+    const score = sharedFormat ? 3
       : strongShared >= 2 || (strongShared >= 1 && bigramShared >= 1) ? 2 : 0
+    if (score === 0) return { entry, score }
     // The SAME tiered relevance, judged SEPARATELY over the declared applicability. An entry
     // whose stated situation matches the task outranks one whose body is only brushed by
     // metadata tokens (paths, versions, tool names) inside a generic rule.
     const appView = viewOf(entry.applicability)
-    const appStrong = appView.semantic.filter(term => queryView.semantic.includes(term)
-      && !queryView.weak.has(term) && !appView.weak.has(term)).length
-    const appBigram = overlap(new Set(appView.bigrams), queryBigrams)
+    const appStrong = sharedStrong(appView, queryStrong)
+    const appBigram = sharedBigrams(appView, queryBigrams)
     const appMatch = appStrong >= 2 || (appStrong >= 1 && appBigram >= 1)
     // Bounded precision: capped counts keep this a tie-breaker inside the admission gate,
     // never a popularity contest; older-but-relevant still beats newer-but-irrelevant.
-    const precision = Math.min(appStrong, 5) * 3 + Math.min(strongShared, 5)
-      + Math.min(bigramShared, 8) + Math.min(appBigram, 8) / 8
+    const precision = appStrong * 3 + strongShared + bigramShared + appBigram / 8
     return { entry, score, appMatch, precision }
   }).filter(row => row.score >= 2)
     .sort((left, right) => right.score - left.score

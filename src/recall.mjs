@@ -255,7 +255,10 @@ const NEGATION_WINDOW_ASCII = 24
  * @returns `[{ id, negated }]`, first mention per format, in text order.
  */
 export function formatMentions(text) {
-  const normalized = typeof text === 'string' ? normalizeText(text) : ''
+  return mentionsInNormalizedText(typeof text === 'string' ? normalizeText(text) : '')
+}
+
+function mentionsInNormalizedText(normalized) {
   if (normalized === '') return []
   const found = new Map()
   for (const group of ALIAS_GROUPS) {
@@ -359,7 +362,7 @@ export function analyze(text) {
     }
     if (bigrams.length >= MAX_BIGRAMS) break
   }
-  const mentions = formatMentions(text)
+  const mentions = mentionsInNormalizedText(normalized)
   const view = {
     // The normalized prompt itself travels with the view: a domain predicate must read the task's
     // actual words, not a bag of terms that already dropped the ones the domain needs.

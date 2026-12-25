@@ -283,3 +283,28 @@ test('format 6 stores facts and route when their combined logical snapshot excee
   assert.equal(plugin.engine.store.stats().format, 6)
   assert.ok(doc.performancePadding.length > 1_000_000, 'the unrelated large field remains intact')
 })
+
+test('V6 repeated user correction validates under lock without a generation change or commit', t => {
+  const stateRoot = join(tempRoot(t), 'state')
+  const make = () => new RebuildEngine({ stateRoot, now: () => FIXED_NOW })
+  const first = make()
+  const second = make()
+  const input = { text: RULE, sessionId: 'synthetic', turnId: '1' }
+  const { id } = first.recordCorrection(input)
+  const path = first.store.path
+  const bytes = readFileSync(path)
+  let commits = 0
+  second.store.onCommit = () => commits++
+  second.store.lastCommitDurability = 'unconfirmed'
+  assert.deepEqual(second.recordCorrection({ ...input, text: RULE.replace('JSON', 'json') }),
+    { ok: true, duplicate: true, id })
+  assert.equal(commits, 0)
+  assert.equal(second.store.lastCommitDurability, 'unconfirmed')
+  assert.deepEqual(readFileSync(path), bytes)
+  assert.notEqual(second.recordCorrection({ ...input, projectKey: '/scope' }).id, id)
+  assert.equal(commits, 1)
+  assert.equal(first.store.read().entries.length, 2)
+  writeFileSync(path, 'broken')
+  assert.throws(() => second.recordCorrection(input), /invalid_memory/u)
+  assert.equal(commits, 1)
+})

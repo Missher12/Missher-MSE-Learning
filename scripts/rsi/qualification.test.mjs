@@ -22,7 +22,7 @@ test('a release with the same selector must still establish a gain on its curren
     const compatible=verifyRecallQualification(copy)
     assert.equal(compatible.ok,true)
     // The current release registers ITS OWN reviewed tuple; the frozen identity above is unchanged.
-    assert.equal(compatible.compatibility,'indexed-cjk-and-lru-v1')
+    assert.equal(compatible.compatibility,'capped-recall-counts-v1')
     const analyzer=join(copy,'src/recall.mjs')
     const reviewed=readFileSync(analyzer,'utf8')
     writeFileSync(analyzer,reviewed+'\n')

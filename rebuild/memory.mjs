@@ -982,6 +982,7 @@ function hasStoredObjects(root) {
 }
 
 const turnFactDraft = Symbol('turnFactDraft')
+const correctionDraft = Symbol('correctionDraft')
 
 export class MemoryStore {
   // One bounded document with a private directory, exclusive cross-process writer lease, and an
@@ -1209,7 +1210,11 @@ export class MemoryStore {
       bytes: snapshot.bytes === null ? null : Buffer.from(snapshot.bytes) }
   }
   transaction(mutate, options) {
-    return this.#transaction(mutate, { factUpdate: options?.[turnFactDraft] })
+    return this.#transaction(mutate, { factUpdate: options?.[turnFactDraft],
+      correctionId: options?.[correctionDraft] })
+  }
+  transactionCorrection(id, mutate) {
+    return this.transaction(mutate, { [correctionDraft]: id })
   }
   transactionTurnFacts(mutate, { sessionId, turnKey, recover }) {
     return this.transaction(mutate, { [turnFactDraft]: { sessionId, turnKey, recover } })
@@ -1220,7 +1225,8 @@ export class MemoryStore {
     check(Array.isArray(extraEntryIds), 'invalid_entry_ids')
     return this.#transaction(mutate, { recallPrompt: prompt, extraEntryIds })
   }
-  #transaction(mutate, { recallPrompt = null, extraEntryIds = [], includeRequests = true, factUpdate = null } = {}) {
+  #transaction(mutate, { recallPrompt = null, extraEntryIds = [], includeRequests = true,
+    factUpdate = null, correctionId = null } = {}) {
     const root = this.#resolveRoot({ writable: true })
     return withMemoryStoreLock(root, () => {
       const comparisonEntries = recallPrompt === null ? [] : null
@@ -1247,6 +1253,12 @@ export class MemoryStore {
       }
       const doc = source.doc
       const fullV6 = source.manifest?.format === 6 && recallPrompt === null
+      // Only an explicit correction with an existing deterministic id can take this exit.
+      // The full snapshot was validated under the writer lock. No draft has been exposed.
+      // Legacy documents still follow their normal migration and commit path.
+      if (fullV6 && correctionId !== null && doc.entries.some(entry => entry.id === correctionId)) {
+        return { ok: true, duplicate: true, id: correctionId }
+      }
       const beforeDoc = structuredClone(fullV6 ? { ...doc, entries: [] } : doc)
       if (fullV6) beforeDoc.entries = comparisonEntries
       const requestChanges = new Map()

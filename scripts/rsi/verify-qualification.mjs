@@ -76,6 +76,19 @@ const INDEXED_ALIAS_COMPATIBILITY=Object.freeze({
     'src/recall.mjs':'980d8e020e33647f8de394e8a947818894527760d7696ee5ed4e10adc63bbb4b'
   }
 })
+// The analyzer already emits normalized raw text and distinct bigrams. Ranking
+// counts semantic repeats and caps only at the existing precision thresholds.
+// Require this exact implementation AND byte-identical frozen replay evidence.
+const CAPPED_COUNTS_COMPATIBILITY=Object.freeze({
+  id:'capped-recall-counts-v1',
+  candidateId:INDEXED_ALIAS_COMPATIBILITY.candidateId,
+  from:INDEXED_ALIAS_COMPATIBILITY.from,
+  to:{
+    ...INDEXED_ALIAS_COMPATIBILITY.to,
+    'rebuild/recall.mjs':'6685caa1b457d0c432d7ea490be0351424ec6a0be8d421989d62b055c8a690ce',
+    'src/recall.mjs':'edd394ec1d52c88651a42d32302830b4ee995a243eb7ac5453cff5a23bad5d9e'
+  }
+})
 const REPLAY_FILES=['scripts/rsi/auto-offline.mjs','scripts/rsi/compare-normalization.mjs',
   'scripts/rsi/replay.mjs','tests/fixtures/recall-cases.json','tests/fixtures/rsi/recall-comparison.json',
   'tests/fixtures/rsi/normalization-controls.json','tests/fixtures/rsi/auto-independent-controls.json']
@@ -130,7 +143,10 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   const indexedAliases=qualification.candidateId===INDEXED_ALIAS_COMPATIBILITY.candidateId
     && isDeepStrictEqual(qualification.sourceDigests,INDEXED_ALIAS_COMPATIBILITY.from)
     && isDeepStrictEqual(sourceDigests,INDEXED_ALIAS_COMPATIBILITY.to)
-  if(!unchanged&&!cacheOnly&&!methodHistoryGrowth&&!analyzerMemo&&!indexedAliases)return {ok:false,reason:'source_digest'}
+  const cappedCounts=qualification.candidateId===CAPPED_COUNTS_COMPATIBILITY.candidateId
+    && isDeepStrictEqual(qualification.sourceDigests,CAPPED_COUNTS_COMPATIBILITY.from)
+    && isDeepStrictEqual(sourceDigests,CAPPED_COUNTS_COMPATIBILITY.to)
+  if(!unchanged&&!cacheOnly&&!methodHistoryGrowth&&!analyzerMemo&&!indexedAliases&&!cappedCounts)return {ok:false,reason:'source_digest'}
   // The evaluator executes the current tree, but using the frozen source tuple preserves the old
   // qualification identity. Its exact replay evidence must still match below on every run.
   const actual=evaluate(root,qualification.sourceDigests)
@@ -140,6 +156,7 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   return {ok:true,candidateId:qualification.candidateId,id:qualification.id,sourceDigests,
     ...(cacheOnly?{compatibility:CACHE_ONLY_SOURCE_COMPATIBILITY.id}:{}),
     ...(methodHistoryGrowth?{compatibility:METHOD_HISTORY_GROWTH_COMPATIBILITY.id}:{}),
+    ...(cappedCounts?{compatibility:CAPPED_COUNTS_COMPATIBILITY.id}:{}),
     ...(indexedAliases?{compatibility:INDEXED_ALIAS_COMPATIBILITY.id}:{}),
     ...(analyzerMemo?{compatibility:ANALYZER_MEMO_AND_NORMALIZATION_PREFILTER_COMPATIBILITY.id}:{})}
 }

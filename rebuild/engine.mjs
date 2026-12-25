@@ -2478,7 +2478,7 @@ export class RebuildEngine {
     check(source === 'direct_user', 'rule_requires_user_source')
     const scope = scopeOf(projectKey)
     const id = entryIdFor('rule', scope, normalizeText(text))
-    const result = this.store.transaction(doc => {
+    const result = this.store.transactionCorrection(id, doc => {
       if (doc.entries.some(entry => entry.id === id)) return { ok: true, duplicate: true, id }
       doc.entries.push({ id, type: 'rule', status: 'user_rule', instruction: text, applicability,
         exclusions: '', visibility: projectKey === null && environmentId === null ? 'global' : 'scoped',

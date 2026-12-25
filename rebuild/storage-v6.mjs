@@ -1,5 +1,5 @@
 /** Format-6 persistent trees keep collection size out of the atomic manifest and every page bounded. */
-import { createHash, randomUUID } from 'node:crypto'
+import { hash as digest, randomUUID } from 'node:crypto'
 import { lstatSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { LearningError, MAX_STORE_BYTES, check } from '../src/store.mjs'
@@ -16,7 +16,7 @@ export const V6_COLLECTION_PAGE_BYTES = 256 * 1024
 export const V6_ENTRY_USAGE_LIMIT = 256
 const HASH = /^[a-f0-9]{64}$/u
 const ENTRY_ID = /^mem_[a-f0-9]{24}$/u
-const hash = value => createHash('sha256').update(value).digest('hex')
+const hash = value => digest('sha256', value, 'hex')
 const jsonBytes = value => Buffer.from(JSON.stringify(value), 'utf8')
 const bucketOf = route => Number.parseInt(route.slice(0, 2), 16)
 const validRefs = (value, count = V5_BUCKETS) => Array.isArray(value) && value.length === count
@@ -683,10 +683,19 @@ function updateRecallRoots(root, priorRoots, changes) {
 function candidateIds(root, roots, prompt) {
   const featureCache = new Map()
   const postingListCache = new Map()
+  const seenBigrams = new Set()
   return recallCandidatesFromFeatures(queryRecallFeatures(prompt), feature => {
     const row = lookupFeature(root, roots, feature, featureCache)
     if (row === null) return []
-    return row[1] === null ? postingIds(root, row[2], row[3], postingListCache) : row[1]
+    if (row[1] !== null) return row[1]
+    const ids = postingIds(root, row[2], row[3], postingListCache)
+    // Validate every reference and count. Only bigram membership is a union;
+    // distinct strong features sharing a list must still count separately.
+    if (feature.startsWith('b:')) {
+      if (seenBigrams.has(row[2])) return []
+      seenBigrams.add(row[2])
+    }
+    return ids
   })
 }
 
@@ -895,7 +904,7 @@ export function writeV6Document(root, doc, options = {}) {
 export function readV6RecallCandidates(root, manifest, prompt, { validateEntry, extraIds = [] } = {}) {
   check(isV6Manifest(manifest) && typeof prompt === 'string', 'invalid_memory')
   const ids = candidateIds(root, manifest.recallRoots, prompt)
-  const requested = new Set([...ids, ...extraIds])
+  const requested = extraIds.length === 0 ? ids : new Set([...ids, ...extraIds])
   const loaded = lookupCollectionMany(root, manifest.entryRoots, requested)
   for (const id of extraIds) if (loaded.has(id)) ids.add(id)
   const usageById = new Map(manifest.hotState.entryUsage.map(row => [row.id, row]))
