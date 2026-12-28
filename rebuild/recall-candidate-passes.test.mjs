@@ -51,13 +51,17 @@ test('readRecallView applies real archived-version extra IDs in one candidate lo
     await profiler.post('Profiler.stopPreciseCoverage')
   } finally { profiler.disconnect() }
 
-  const calls = (file, name) => coverage.filter(row => row.url.endsWith('/' + file))
+  // The build links the same implementations into launch.mjs. Count
+  // both owning URLs so a duplicate modular load would also fail.
+  const calls = (file, name) => coverage.filter(row =>
+    row.url === new URL('./'+file,import.meta.url).href ||
+    row.url === new URL('./launch.mjs',import.meta.url).href)
     .flatMap(row => row.functions).filter(fn => fn.functionName === name)
     .reduce((n, fn) => n + fn.ranges[0].count, 0)
   assert.equal(calls('storage-v6.mjs', 'readV6RecallCandidates'), 1)
   assert.equal(calls('storage-v6.mjs', 'lookupCollectionMany'), 1)
   // One candidate-boundary check per requested row, plus one final document validation.
-  assert.equal(calls('memory.mjs', 'validateEntry'), expected.length)
+  assert.equal(calls('memory.mjs', 'validateRecallCandidate'), expected.length)
   assert.equal(calls('memory.mjs', 'entryValid'), 2 * expected.length)
   assert.deepEqual(view.entries, expected, 'recall order and the archived-version entry stay exact')
   for (const row of view.entries) row.instruction = 'mutated outside the store'

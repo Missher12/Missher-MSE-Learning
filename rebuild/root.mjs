@@ -5,10 +5,6 @@
  * object before `apply` runs; the adapter loads only when a Host actually mounts it. A process
  * without DSH packages can still import this module (no settings schema, no adapter).
  */
-export { RebuildEngine } from './engine.mjs'
-export { MemoryStore, importOldLessons } from './memory.mjs'
-export { runChecker, CHECKERS } from './checker.mjs'
-
 const OPTIONAL_DEPENDENCY = '@deepseek-ai/schemastery'
 const MISSING_SPECIFIER = /Cannot find (?:package|module) '([^']+)'/u
 function isAbsentOptionalDependency(error) {
@@ -17,14 +13,14 @@ function isAbsentOptionalDependency(error) {
   return missing === OPTIONAL_DEPENDENCY || missing?.startsWith(`${OPTIONAL_DEPENDENCY}/`) === true
 }
 
-let dshConfig
-try {
-  dshConfig = (await import('./config.mjs')).Config
-} catch (error) {
-  if (!isAbsentOptionalDependency(error)) throw error
-  dshConfig = undefined
+// The schema is optional in an offline reader. Resolve it together with
+// the portable core to avoid a second serial walk on the first import.
+async function loadConfig() {
+  try { return (await import('./config.mjs')).Config }
+  catch (error) { if (!isAbsentOptionalDependency(error)) throw error }
 }
-
+const [dshConfig,engine] = await Promise.all([loadConfig(),import('./launch.mjs')])
+export const {RebuildEngine,MemoryStore,importOldLessons,runChecker,CHECKERS}=engine
 export const Config = dshConfig
 
 export const name = 'mse-learning'

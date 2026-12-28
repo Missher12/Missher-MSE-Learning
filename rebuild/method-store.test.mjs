@@ -117,3 +117,44 @@ test('stopping and explicitly rolling back do not silently replay rejected metho
   assert.equal((await run(root,'verify')).verification.checks,240)
   assert.equal(loadJournal(root).sequence,4)
 })
+
+test('compiled observations and feedback have separate id coordinates',async()=>{
+  const {control,primitives,applyEdits,compile,programId}=await import('./method-language.mjs')
+  const base=control()
+  const choices=primitives(base)
+  const edits=['o','f'].map(area=>choices.find(step=>step[0]===area&&step[1]===0&&step[2]==='id'))
+  assert.ok(edits.every(Boolean))
+  const p={parent:null,remove:0,edits}
+  const result=compile({...p,id:programId(p)})
+  assert.equal(result.treatment.observations[0].id,'o0-'+edits[0][3])
+  assert.equal(result.treatment.feedback[0].id,'f0-'+edits[1][3])
+  assert.deepEqual(result.contrast,applyEdits(base,[edits[1]]))
+  assert.throws(()=>applyEdits(base,[['m',1,'mode','adaptive']]))
+})
+
+test('a verified older journal can advance once without rewriting old events or accepting a backwards revision',async t=>{
+  const root=location(t)
+  const accepted=await first()
+  const state=appendEvent(root,loadJournal(root),accepted)
+  const path=file(root)
+  const firstRecord=JSON.parse(readFileSync(path))
+  const seal=doc=>JSON.stringify({...doc,checksum:fingerprint(doc.body)})+'\n'
+  firstRecord.body.revision='bb3963af8816570a3a35aaf5112ae590894e120c184cc5c60d3bd789c83f9ea4'
+  const initial=seal(firstRecord)
+  writeFileSync(path,initial)
+  const inherited=loadJournal(root)
+  assert.deepEqual(inherited.library,state.library)
+  const after=appendEvent(root,inherited,{type:'rollback',id:accepted.method.id})
+  assert.equal(after.stop,'rolled-back')
+  assert.equal(readFileSync(path,'utf8'),initial)
+  const restored=appendEvent(root,loadJournal(root),{type:'restore',id:accepted.method.id})
+  assert.deepEqual(restored.library,state.library)
+  const last=join(root,'event-003.json')
+  const row=JSON.parse(readFileSync(last))
+  row.body.revision=firstRecord.body.revision
+  writeFileSync(last,seal(row))
+  assert.throws(()=>loadJournal(root),/version-mismatch/)
+  firstRecord.body.revision='f'.repeat(64)
+  writeFileSync(path,seal(firstRecord))
+  assert.throws(()=>loadJournal(root,'f'.repeat(64)),/version-mismatch/)
+})

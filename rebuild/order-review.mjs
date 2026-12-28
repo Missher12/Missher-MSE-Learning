@@ -1,3 +1,5 @@
+import {OP,record as decide} from './mse-core.mjs'
+import {assertReplayPair} from './rust-compat.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
@@ -10,27 +12,19 @@ export const revision=()=>['order.mjs','order-review.mjs','order-history.json','
     createHash('sha256').update(readFileSync(new URL(f,import.meta.url))).digest('hex'))
 
 export function qualifies(m){
-  assert.deepEqual(Object.keys(m).sort(),['clean','fixedLoss','historical','numeric','numericLoss','pool','previous','total'])
-  for(const [field,n]of Object.entries(m)){
-    const maximum=field==='clean'?11520:field==='historical'?1440:2240
-    assert.ok(Number.isSafeInteger(n)&&n>=0&&n<=maximum)
-  }
-  return m.clean===11520&&m.numericLoss===0&&m.fixedLoss===0&&m.historical>1230&&
-    m.total>Math.max(m.numeric,m.pool,m.previous)
+  return decide(OP.conservation,[0,true,m])
 }
 
 export function restore(bundle,base){
   const {body,checksum}=bundle
   assert.equal(fingerprint(body),checksum)
-  assert.equal(body.schema,1)
-  assert.deepEqual(body.revision,revision())
-  const accept=qualifies(body.metrics)
-  assert.equal(body.selected,accept?'order':'numeric')
+  assertReplayPair('order',body.revision,revision())
+  const {adopt:accept,anchors}=decide(OP.conservation,[1,true,body.metrics,body.selected,
+    body.schema,body.accepted===null?null:false])
   assert.equal(body.incumbent,fingerprint(base))
   if(accept)assert.equal(fingerprint(body.accepted),body.tested)
-  else assert.equal(body.accepted,null)
   const suite=accept?structuredClone(body.accepted):base
-  assert.deepEqual(suite.slice(0,12),base.slice(0,12))
+  assert.deepEqual(suite.slice(0,anchors),base.slice(0,anchors))
   const probe=checkSuite(suite)
   assert.deepEqual(probe.failures,[])
   return {report:{schema:3,suite,checks:0},result:probe,review:{selected:body.selected,metrics:body.metrics,witnesses:24},
@@ -51,6 +45,6 @@ export async function inspect({guard=()=>{}}={}){
   assert.deepEqual(probe.failures,[])
   assert.ok(report.priorCovered)
   return {report,result:probe,review:{selected:'pending',witnesses:24},
-    summary:'复核 24 个重复反馈样本，观察到 '+report.discoveries.filter(r=>r.stable).length+
+    summary:'复核 24 个重复反馈样本，观察到 '+decide(OP.conservation,[9,report.discoveries.map(r=>!!r.stable)])+
       ' 条候选不变量。已生成 48 道自检题，等待独立验收，学习库未写入。'}
 }

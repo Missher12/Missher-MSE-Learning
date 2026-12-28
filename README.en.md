@@ -1,14 +1,14 @@
 # MSE Learning
 
-**2.0.7** · In a local Intel Mac benchmark with 24,000 entries, warm recall took 57.06 ms, down 16.1% from 68.02 ms in 2.0.6. Queries without a match took 1.49 ms, up from 1.45 ms.
+**3.0.0 · Rust learning engine.** MSE brings relevant corrections and past failures into later tasks. This release retains the DSH plugin ID, settings, format 6 library and recall budgets.
 
-**2.0.6 adds manual paired checks.** In an isolated DSH profile with adaptive mode enabled, use `/mse --rsi budget cold` to check one method in 48 calls, including screening and confirmation. With no saved methods, MSE runs a labeled synthetic example. Ordinary checks keep their existing order. The experiment makes no model calls. [Commands and scope in Chinese](docs/RSI-CHECK.md)
+[Download](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v3.0.0/missher-dsh-mse-learning-3.0.0.tgz) · [SHA-256](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v3.0.0/SHA256SUMS) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v3.0.0/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
 
-**MSE 2.0.7 supports the DSH 0.3.0-rc.4 preview.** Testing used an isolated DSH Web host on an Intel Mac.
+Select the downloaded `.tgz` in DSH under Plugins → Add plugin. The target is DSH 0.3.0-rc.4 with Node.js 22.19.0 or later. The package contains four WebAssembly modules. No Rust installation is required.
 
-**2.0.4** speeds up Chinese recall in large libraries. JavaScript now narrows alias matching, updates the cache more efficiently and searches sparse results in the existing Rust/WASM index. The JavaScript fallback remains available. Small libraries and queries with no matches may see little change.
+**Experiments are opt-in.** In an isolated workspace with adaptive mode enabled, use `/mse --rsi budget cold` to check one method in 48 calls, including screening and confirmation. If there are no saved methods, MSE labels the synthetic demonstration. The experiment makes no online model calls. Ordinary checks keep their existing order. [Commands and scope in Chinese](docs/RSI-CHECK.md)
 
-[Download 2.0.7](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.7/missher-dsh-mse-learning-2.0.7.tgz) · [Policy guide in Chinese](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.7/docs/RSI-TRIAL.md) · [Validation](VALIDATION.md)
+**Back up before upgrading.** The experiment journal is separate from the learning library. MSE verifies known earlier revisions and stops on unknown or out-of-order entries. Older builds may reject entries added by 3.0.0. Preserve new data and test any downgrade on a separate copy.
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 
@@ -67,7 +67,9 @@ Use Settings → Self-evolution to inspect memory, recurrence, checks, daily sum
 
 The new memory-v1.json imports legacy lessons-v1.json read-only; retain original state and package/config backups. Historical problems and spending remain in the original file. Old unvalidated candidates are not promoted by migration. Daily quota fields are ignored; the old evaluation/merge/renewal pipeline is outside the new package.
 
-Layout: `rebuild/` holds the whole runtime closure, UI panel and test; `src/` keeps only its direct pure helpers; `adapters/dsh/usage.mjs` parses host usage; `scripts/` cover packing, the publication allowlist and package verification; `PUBLICATION.md`/`VALIDATION.md` carry the current publication and validation records. Superseded code, old docs and images stay in Git history only. See [migration and limits](docs/AUTONOMY_0.15.0.md). Relevant checks use node --test rebuild/rebuild.test.mjs and node scripts/verify-package.mjs. Offline fake-provider evidence is not proof of long-term live-model effectiveness.
+Rust code under `src/mse-core/` builds three WASM modules for startup, learning services and experiments. The index reader and idle page compressor come from `src/recall-entry-page/`. The host supplies I/O, ICU, event delivery, the independent fault simulator and the UI. Edit the matching `src/portable/` files for generated modules. The build links them to `rebuild/launch.mjs` while keeping existing public imports.
+
+Install the development dependency esbuild 0.28.2 and the Rust target `wasm32-unknown-unknown`. Use the recorded toolchain with `npm run build:rust` and `npm run verify:engine`. For a deliberate change to the portable source, use `npm run build:engine`. Review all digest mismatches and repeat the frozen replay before accepting any qualification change. Run `node scripts/rsi/verify-qualification.mjs` and `npm test` in a temporary environment. Use `node scripts/pack.mjs --dsh-only` and `node scripts/verify-package.mjs` for packaging. The historical release records remain in `PUBLICATION.md` and `VALIDATION.md`.
 
 As of rebuild.23 the settings entry is named "Self-evolution"; only the display name changed, with learning behavior unchanged. rebuild.24 only cleans the public work tree (superseded core, tests, docs and the Hermes adapter leave the tree but stay in Git history), syncs the packing-script assertions and adds the official DSH badge; the 18 runtime modules are byte-identical.
 

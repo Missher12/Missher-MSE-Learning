@@ -1,0 +1,24 @@
+[package]
+name = "mse-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+laboratory = []
+service = []
+
+[profile.release]
+lto = true
+opt-level = 3
+panic = "abort"
+strip = "symbols"
+
+# The native build helper emits only Rust constants. Strip the installed
+# WASM, never invoke a platform binary stripper on the disposable helper.
+[profile.release.build-override]
+strip = "none"

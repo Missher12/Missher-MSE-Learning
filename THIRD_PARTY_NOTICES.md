@@ -2,7 +2,8 @@
 
 ## Google Research RRSI selection structure
 
-`rebuild/adaptive-selection.mjs` adapts the small `judge` and `select_round` decision structure from
+`src/portable/rebuild/adaptive-selection.mjs` and the Rust ports in
+`src/mse-core/src/{audit,research}.rs` adapt the small `judge` and `select_round` decision structure from
 Google Research RRSI, commit `be50316e1db05914068a973f322770ef08ed7ba1`:
 <https://github.com/google-research/rrsi/blob/be50316e1db05914068a973f322770ef08ed7ba1/rrsi/selection.py>
 

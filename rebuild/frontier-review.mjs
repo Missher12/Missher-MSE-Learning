@@ -1,3 +1,5 @@
+import {OP,record as decide} from './mse-core.mjs'
+import {assertReplayPair} from './rust-compat.mjs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
@@ -13,27 +15,19 @@ export const revision=()=>['frontier.mjs','frontier-review.mjs','self-improve.mj
   .map(file=>hash(readFileSync(new URL(file,import.meta.url))))
 
 export function qualified(metrics){
-  for(const [k,n] of Object.entries(metrics)){
-    assert.ok(Number.isSafeInteger(n)&&n>=0&&n<=({clean:11520,lost:1440,novel:20}[k]??800))
-  }
-  assert.deepEqual(Object.keys(metrics).sort(),['clean','lost','novel','plain','pool','random','score'])
-  return metrics.clean===11520 && metrics.lost===0 && metrics.novel>0 &&
-    metrics.score>Math.max(metrics.random,metrics.pool,metrics.plain)
+  return decide(OP.conservation,[0,false,metrics])
 }
 export function restore(record,guard){
   const {body,checksum}=record
   assert.equal(checksum,fingerprint(body))
-  assert.deepEqual(body.revision,revision())
-  assert.equal(body.schema,1)
-  const permitted=qualified(body.metrics)
-  assert.equal(permitted,body.selected==='numeric')
-  assert.ok(['fixed','numeric'].includes(body.selected))
+  assertReplayPair('frontier',body.revision,revision())
+  const {adopt:permitted,anchors}=decide(OP.conservation,[1,false,body.metrics,body.selected,
+    body.schema,body.accepted===null?null:false])
   const base=fixedSuite().map(code=>({code}))
   const suite=permitted?body.accepted:base
   if(permitted)assert.equal(fingerprint(suite),body.tested)
-  else assert.equal(body.accepted,null)
-  assert.deepEqual(suite.slice(0,12),base.slice(0,12))
-  assert.ok(body.examples.length>0&&body.examples.length<=20)
+  assert.deepEqual(suite.slice(0,anchors),base.slice(0,anchors))
+  assert.ok(decide(OP.conservation,[2,body.examples.length]))
   for(const row of body.examples){
     guard()
     const actual=plan(structuredClone(row.input))

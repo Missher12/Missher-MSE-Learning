@@ -89,6 +89,32 @@ const CAPPED_COUNTS_COMPATIBILITY=Object.freeze({
     'src/recall.mjs':'edd394ec1d52c88651a42d32302830b4ee995a243eb7ac5453cff5a23bad5d9e'
   }
 })
+const RUST_PORT={
+  "rebuild/evolution.mjs": "63072bde005a47a8c088ffbe62b7e187acb435ea8ef4af51acbdaf6392da811b",
+  "rebuild/recall.mjs": "8b8f1476f773d448010a2b4e1a87409deb218a94abaefdf051843458ff1b43ff",
+  "src/recall.mjs": "5526e954c97293ce4b7bbfd79b1be77213b065c994d843c75d5b96c659a96f66",
+  "rebuild/mse-core.mjs": "a649e82f989aa8f86f0f04b4d8287a43f40b4bab92dc97ce755ec0ec73a1f0cf",
+  "rebuild/kernel-hash.mjs": "67b232aba01f15341b77ace942bcde36e19f1a41ea7d211e98c336962ceb3896",
+  "rebuild/mse-core.wasm": "db8c8bc1471960e41e1bd0193d6c84f650f11276dd537c250eab81c77df25039",
+  "rebuild/recall-budget.mjs": "b6a4a68feebed044a42552cf6acada170baae1e506e50c57a259b660ee105a3e",
+  "rebuild/recall-user-rule-priority.mjs": "e262bce69af603bbd2d2bde887d6b3a036570a0406e9702d3cc31bf64fa430fe",
+  "rebuild/mid-turn-selection.mjs": "5def9af99e04c6b52d98f405d3c5e641f0be846945d55f9ac9c08167c9fd06ba",
+  "rebuild/recall-index.mjs": "07231c579837e29f038453b0a79e22ceb3ed1d09d623bbf330677389dd46271f",
+  "rebuild/launch.mjs": "46c6a612fc83222c888e4d339fa3dbe46ace19b85d291b4839882f830f727ff5",
+  "rebuild/recall-entry-page.wasm": "68657e8f88eb3fd0cbad76c5df6c0a1a0fa5251c291117e97e0c9fb233cea63b",
+  "rebuild/mse-laboratory.wasm": "d7bc0b126e0ec250683d7c1052d0ceb26209ce84d1c217c6f1ba7f4763b50a5c",
+  "rebuild/mse-service.wasm": "226fb9752c16e95154a49900f49eacbed85185d61201213a98cd4f56b1bd3e8f",
+  "rebuild/self-improve.mjs": "014f9c5a2d607f3239d47e0661bdd3b4d47015463aa69e243e03fcfd5228dd3e",
+  "src/portable/rebuild/evolution.mjs": "e1f9a9e88af21cf9331eb0226e4b598cfcce5cb8dcd5fbbef2b715c514e63420",
+  "src/portable/rebuild/recall.mjs": "f0458f8f200cf136499bb3459e01a9ff494da858284bdebf0af7d168669ac25f",
+  "src/portable/src/recall.mjs": "8b0b87f89d205fef98304684b37a11828d0a0b722de5e440400dc31872d66197",
+  "src/portable/rebuild/recall-budget.mjs": "d9b3e62febb796afdc998d05f0e2c5f97384f59d763cd09adefe2c16e6024840",
+  "src/portable/rebuild/recall-user-rule-priority.mjs": "20dcbbfaf7b35ce7b5a97952c20993004e038cfd466976d4b70ecde7a7df4dc2",
+  "src/portable/rebuild/mid-turn-selection.mjs": "2bbc637f4b9af82370c27fa61adb5e56aa970fc001d25cde4d76f8f18ee050f0",
+  "src/portable/rebuild/recall-index.mjs": "3ca9d15d26f5a39b01b2d9f69e8dfb1612617ecc2aeb3b8e54bf0c63e1f26eee",
+  "src/portable/rebuild/packing.mjs": "4daa701d15adb878e476fc7e0021dec662f3aada2d9305ccb073e8cca0c40255",
+  "src/portable/rebuild/posting-delta.mjs": "3c28e0d4c8d0f9a62846659778320a443c88eb170516e2ae8a1cf10e1bbc1006"
+}
 const REPLAY_FILES=['scripts/rsi/auto-offline.mjs','scripts/rsi/compare-normalization.mjs',
   'scripts/rsi/replay.mjs','tests/fixtures/recall-cases.json','tests/fixtures/rsi/recall-comparison.json',
   'tests/fixtures/rsi/normalization-controls.json','tests/fixtures/rsi/auto-independent-controls.json']
@@ -146,7 +172,10 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   const cappedCounts=qualification.candidateId===CAPPED_COUNTS_COMPATIBILITY.candidateId
     && isDeepStrictEqual(qualification.sourceDigests,CAPPED_COUNTS_COMPATIBILITY.from)
     && isDeepStrictEqual(sourceDigests,CAPPED_COUNTS_COMPATIBILITY.to)
-  if(!unchanged&&!cacheOnly&&!methodHistoryGrowth&&!analyzerMemo&&!indexedAliases&&!cappedCounts)return {ok:false,reason:'source_digest'}
+  const rustPort=qualification.candidateId===CAPPED_COUNTS_COMPATIBILITY.candidateId
+    && isDeepStrictEqual(qualification.sourceDigests,CAPPED_COUNTS_COMPATIBILITY.from)
+    && isDeepStrictEqual(digests(root,Object.keys(RUST_PORT)),RUST_PORT)
+  if(!rustPort&&!unchanged&&!cacheOnly&&!methodHistoryGrowth&&!analyzerMemo&&!indexedAliases&&!cappedCounts)return {ok:false,reason:'source_digest'}
   // The evaluator executes the current tree, but using the frozen source tuple preserves the old
   // qualification identity. Its exact replay evidence must still match below on every run.
   const actual=evaluate(root,qualification.sourceDigests)
@@ -154,6 +183,7 @@ export function verifyRecallQualification(root,qualification=RECALL_QUALIFICATIO
   if(!isDeepStrictEqual(actual.qualification.evidence,qualification.evidence))return {ok:false,reason:'stale_offline_evidence'}
   if(qualification.id!==actual.qualification.id)return {ok:false,reason:'qualification_id'}
   return {ok:true,candidateId:qualification.candidateId,id:qualification.id,sourceDigests,
+    ...(rustPort?{compatibility:'rust-mse-core-v1'}:{}),
     ...(cacheOnly?{compatibility:CACHE_ONLY_SOURCE_COMPATIBILITY.id}:{}),
     ...(methodHistoryGrowth?{compatibility:METHOD_HISTORY_GROWTH_COMPATIBILITY.id}:{}),
     ...(cappedCounts?{compatibility:CAPPED_COUNTS_COMPATIBILITY.id}:{}),

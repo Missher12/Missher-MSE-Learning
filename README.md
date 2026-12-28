@@ -1,14 +1,14 @@
 # MSE Learning
 
-**2.0.7 实测** · 与 v2.0.6 对照，在 2.4 万条记录的测试库中进行预热后召回，从 68.02 毫秒变为 57.06 毫秒，耗时减少 16.1%。 测试平台为 Intel Mac。
+**3.0.0 · Rust 学习引擎**。让上次纠正过的错误在下次相关任务里得到提醒。沿用 DSH 插件 ID、已有配置、学习库格式 6 和召回预算。
 
-**2.0.6 新增手动配对验证。** 在隔离 DSH 的自适应模式中，打开「自我进化 → 学习状态 → 自主实验」，或输入 `/mse --rsi budget cold`，用 48 次调用核对一个方法。没有保存的方法时会用合成样例演练。普通检查顺序不变，实验不调用在线模型。[命令和验证范围](docs/RSI-CHECK.md)
+[下载安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v3.0.0/missher-dsh-mse-learning-3.0.0.tgz) · [SHA-256](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v3.0.0/SHA256SUMS) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v3.0.0/docs/RSI-TRIAL.md) · [验证范围](VALIDATION.md)
 
-**MSE 2.0.7 已适配 DSH 0.3.0-rc.4（预发布版）**。验证环境为 Intel Mac 上的隔离 DSH Web 宿主。
+在 DSH 的「插件 → 添加插件」里选择下载的 `.tgz`。目标宿主为 DSH 0.3.0-rc.4，Node.js 22.19.0 起。安装包自带四个 WebAssembly 模块，无需安装 Rust。
 
-**2.0.4** 加快大库中文召回。JavaScript 优化了别名匹配、缓存更新和稀疏命中时的索引查询，沿用原 Rust/WASM 读取器和 JavaScript 回退。小库和未命中查询的耗时可能变化很小。
+**自主实验默认关闭。** 在隔离工作区中启用自适应，打开「自我进化 → 学习状态 → 自主实验」。输入 `/mse --rsi budget cold` 可用 48 次检查验证一个方法，预筛和复核计入预算。没有已保存的方法时会明确标注合成示例。实验不调用在线模型，普通检查沿用原顺序。[命令与边界](docs/RSI-CHECK.md)
 
-[下载 2.0.7 安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v2.0.7/missher-dsh-mse-learning-2.0.7.tgz) · [使用说明](https://github.com/Missher12/Missher-MSE-Learning/blob/v2.0.7/docs/RSI-TRIAL.md) · [验证记录](VALIDATION.md)
+**升级前请备份。** 学习库和实验记录分开保存。3.0.0 会核对已知旧版实验记录，遇到未知版本或顺序倒退会停止读取。新增实验记录后，旧版可能拒绝该记录。需要降级时请先保全新数据，使用独立副本验证，避免覆盖现有学习库。
 
 ![MSE Learning · 持久学习（品牌插画）](docs/images/cover-v2.webp)
 
@@ -93,14 +93,19 @@ MSE 为 DSH 积累长期纠正和具体失败经验。**1.2.2**保留现有学�
 
 ## 仓库布局
 
-- `rebuild/`：当前全部运行模块与 UI 面板及测试；`src/` 仅存其直接依赖的纯辅助模块；`adapters/dsh/usage.mjs` 宿主用量解析。
-- `tests/fixtures/`：脱敏测试夹具；`scripts/`：打包、公开白名单与包验证；`docs/AUTONOMY_0.15.0.md`：0.15 迁移与边界。
-- 根目录 `PUBLICATION.md`/`VALIDATION.md` 为当前发布与验证记录；私有证据、学习库与构建产物不在仓库。
+- `src/mse-core/` 的 Rust 代码负责学习结算、证据判断、历史升级和实验提案。按使用场景构建启动、学习服务与实验三个 WASM。第四个 WASM 来自 `src/recall-entry-page/`，负责索引读取和空闲页压缩。
+- 宿主注册、文件操作、ICU、模型与工具调用、独立的故障模拟和设置界面仍使用宿主接口。Python 验证独立运行。修改标有生成注释的模块时请编辑 `src/portable/` 下的同名文件。构建时链接为 `rebuild/launch.mjs`，原来的导入路径继续可用。
+- `tests/fixtures/` 是合成或脱敏样本。`scripts/` 包含构建、试验校验、打包和文件白名单。`PUBLICATION.md` 和 `VALIDATION.md` 记录正式版本的历史。
 
 ## 必要检查
 
+需要 Node、Rust 和 `wasm32-unknown-unknown` 编译目标。开发依赖 esbuild 固定为 0.28.2，仅在构建时使用。用与交付记录相同的工具链重建并检查已冻结的校验值。内容不同时先检查差异，重新验证历史回放和实验资格后再决定是否接受更新。
+
 ```sh
-node --test rebuild/rebuild.test.mjs
+npm run build:rust
+npm run verify:engine
+node scripts/rsi/verify-qualification.mjs
+npm test
 node scripts/pack.mjs --dsh-only
 node scripts/verify-package.mjs
 ```

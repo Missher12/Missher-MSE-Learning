@@ -1,0 +1,3 @@
+export const kernelHash = 'db8c8bc1471960e41e1bd0193d6c84f650f11276dd537c250eab81c77df25039'
+export const serviceHash = '226fb9752c16e95154a49900f49eacbed85185d61201213a98cd4f56b1bd3e8f'
+export const laboratoryHash = 'd7bc0b126e0ec250683d7c1052d0ceb26209ce84d1c217c6f1ba7f4763b50a5c'

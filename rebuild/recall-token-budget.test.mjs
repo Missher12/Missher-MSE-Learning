@@ -259,3 +259,39 @@ test('adaptive token candidate packing uses estimated tokens while keeping real 
   assert.equal(result.selection.contextTokens, budget.estimateRecallTokens(
     `${budget.RECALL_INJECTION_PREFIX}${result.selection.lines.join('')}`))
 })
+
+test('packing skips excluded editions and exhausted slots before consulting guard material', () => {
+  const entry = {...methods[0],instruction:'金额小数保留精度'}
+  const swapped = {...entry, version:2}
+  const rows = [entry,guard,swapped].map(item=>({entry:item,appMatch:true}))
+  const opts = {now:10,maxTokens:512,ranker:()=>rows,maxGuards:0,excludeOffers:[entry],
+    guardAdmit:()=>{throw new Error('disabled warning must not request material')}}
+  const first = budget.selectRecallByTokens([],opts)
+  assert.deepEqual(first.offered,[{id:entry.id,version:2,mode:'method'}])
+  let checks = 0
+  const withGuard = budget.selectRecallByTokens([], {...opts,maxGuards:1,guardAdmit:()=>{
+    checks++
+    assert.deepEqual(budget.selectRecallByTokens([],opts),first)
+    return true
+  }})
+  assert.equal(checks,1)
+  assert.equal(withGuard.offered.at(-1).mode,'guard')
+  assert.equal(withGuard.contextTokens,budget.estimateRecallTokens(budget.RECALL_INJECTION_PREFIX+withGuard.lines.join('')))
+  const denied = {...opts,maxGuards:1,guardAdmit:()=>{throw Error('material refused')}}
+  assert.throws(()=>budget.selectRecallByTokens([],denied), /material refused/)
+  assert.deepEqual(budget.selectRecallByTokens([],opts),first)
+})
+
+test('packing rejects an oversized line without charging a slot or losing an unmatched surrogate', () => {
+  const first = {...methods[0],instruction:'a'.repeat(budget.MAX_RECALL_LINE_BYTES)}
+  const tail = {...methods[1],instruction:'🙂\udfff乙\ud800'}
+  const opts = {now:5,maxMethods:1,ranker:()=>[first,tail].map(entry=>({entry,appMatch:true}))}
+  const result = budget.selectRecallByTokens([],{...opts,maxTokens:16384})
+  assert.deepEqual(result.offered,[{id:tail.id,version:1,mode:'method'}])
+  assert.ok(result.lines[0].endsWith(tail.instruction))
+  assert.equal(result.bytes,Buffer.byteLength(result.lines[0]))
+  const exact = budget.estimateRecallTokens(budget.RECALL_INJECTION_PREFIX+result.lines[0])
+  assert.equal(result.contextTokens,exact)
+  assert.deepEqual(budget.selectRecallByTokens([],{...opts,maxTokens:exact}),result)
+  assert.deepEqual(budget.selectRecallByTokens([],{...opts,maxTokens:exact-1}).offered,[])
+})

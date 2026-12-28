@@ -134,3 +134,41 @@ test('an alias that can also be a literal term preserves indexed and full rankin
     }
   }
 })
+
+test('legacy incremental indexes match a full rebuild after overlapping edits and a failed publication', t => {
+  const temp = () => {
+    const root = mkdtempSync(join(tmpdir(), 'mse-feature-'))
+    t.after(() => rmSync(root, {recursive:true, force:true}))
+    return root
+  }
+  const engine = new RebuildEngine({stateRoot:temp(),now:()=>1797669600000})
+  assert.ok(engine.recordCorrection({text:'导出金额订单时请保留原币种代码和小数',sessionId:'source',turnId:'original'}).ok)
+  const doc = {...engine.store.read(),format:5}
+  const seed = doc.entries[0]
+  const rule = (n,text) => ({...seed,id:'mem_'+hash('feature-test-'+n).slice(0,24),instruction:text})
+  doc.entries = [rule(1,'导出金额订单时保留原币种代码和小数'),rule(2,'核对金额订单的原币种代码和小数')]
+  const root = temp(), file = join(root,'memory-v1.json')
+  const validate = () => {}
+  const options = {validateEntry:validate,validateProblem:validate,validateRequest:validate,validateTurnFact:validate}
+  const previousManifest = writeV5Document(root,doc,options)
+  const original = readFileSync(file)
+  const [a,b] = doc.entries
+  const next = rule(1,'导出金额订单时核对税率、明细和整数精度')
+  const extra = rule(3,'电子邮件别名保留加号，另列导出状态')
+  const changed = {...doc,entries:[next,extra]}
+  const entryChanges = [{id:a.id,before:a,after:next},{id:b.id,before:b,after:null},{id:extra.id,before:null,after:extra}]
+  assert.throws(()=>writeV5Document(root,changed,{...options,previousManifest,entryChanges,
+    validateEntry(){throw Error('abort before publication')}}), /abort before publication/)
+  assert.deepEqual(readFileSync(file),original)
+  const store = new MemoryStore({stateRoot:root})
+  assert.deepEqual(store.read().entries,doc.entries)
+  const incremental = writeV5Document(root,changed,{...options,previousManifest,entryChanges})
+  const other = temp()
+  const full = writeV5Document(other,changed,options)
+  assert.deepEqual(incremental.recallShards,full.recallShards)
+  assert.deepEqual(store.read().entries,changed.entries)
+  const rebuilt = new MemoryStore({stateRoot:other})
+  for (const prompt of ['税率 明细','金额订单','币种代码','电子邮件别名','无关的日期']) {
+    assert.deepEqual(store.readRecallView(prompt).entries,rebuilt.readRecallView(prompt).entries)
+  }
+})

@@ -1,14 +1,17 @@
 // Human invocation only. The sole progress marker lives in this plugin
 // instance. Cancellation must leave the next selection unchanged.
+import {kernel} from './mse-core.mjs'
 import {Worker} from 'node:worker_threads'
 
 export async function checkBudget(root,action,{signal,guard,progress}){
   guard()
-  const cold=action==='budget cold'||action==='budget cold archive'
-  const advance=action==='budget'||action==='budget cold'
+  const api=kernel()
+  const command=['budget','budget archive','budget cold','budget cold archive'].indexOf(action)
+  const cold=!!(api.budget_command(command,0)&1)
   const store=cold?await import('./retain-static.mjs'):await import('./method-store.mjs')
   const journal=store.loadJournal(root)
-  const finished=advance&&progress?.head===journal.head?progress.ids:[]
+  const flags=api.budget_command(command,progress?.head===journal.head)
+  const finished=flags&4?progress.ids:[]
   guard()
   const result=await new Promise((resolve,reject)=>{
     const script=cold?'./retain-worker.mjs':'./budget-worker.mjs'
@@ -37,15 +40,14 @@ export async function checkBudget(root,action,{signal,guard,progress}){
   guard()
   if(store.loadJournal(root).head!==journal.head)throw Error('changed')
   if(result.error)throw Error(result.error)
-  const extra=cold?result.diagnostics:0
-  if(result.spent!==48||result.observed+result.reviews+extra!==48||
-      ![result.observed,result.reviews,extra].every(v=>Number.isSafeInteger(v)&&v>=0)||
-      !Number.isInteger(result.index)||result.index<1||result.index>Math.max(1,journal.library.length)||
-      result.example!==(journal.library.length===0)||result.warm!==!cold||
-      ![0,1].includes(result.confirmed)||(result.confirmed?
-        !(result.first>=(cold?40:34)&&result.first<=48&&result.first%2===0):result.first!==0))
-    throw Error('evidence')
-  const next=advance&&!result.example?
+  // Map invalid structured-clone fields to sentinels before crossing the i32 ABI.
+  const count=v=>Number.isSafeInteger(v)&&v>=0&&v<0xffffffff?v:0xffffffff
+  const flag=v=>typeof v==='boolean'?Number(v):2
+  const decision=api.budget_receipt(flags,journal.library.length,count(result.spent),
+    count(result.observed),count(result.reviews),count(result.diagnostics),count(result.index),
+    flag(result.example),flag(result.warm),count(result.confirmed),count(result.first))
+  if(!decision)throw Error('evidence')
+  const next=decision===2?
     {head:journal.head,ids:[...finished,journal.library[result.index-1].id]}:progress
   return {receipt:result,next}
 }

@@ -1,4 +1,7 @@
 //! Reads the index of a bounded V6 entry leaf, borrowing each row's JSON payload.
+mod compact;
+mod dense;
+mod sparse;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use std::cell::RefCell;
@@ -53,6 +56,11 @@ fn index_page(bytes: &[u8], output: &mut [u32; 1 + PAGE_ROWS * 5]) -> Option<usi
         return None;
     }
     let text = std::str::from_utf8(bytes).ok()?;
+    compact::scan(text, output).or_else(|| index_legacy(text, output))
+}
+
+fn index_legacy(text: &str, output: &mut [u32; 1 + PAGE_ROWS * 5]) -> Option<usize> {
+    let bytes = text.as_bytes();
     let page: Page<'_> = serde_json::from_str(text).ok()?;
     if page.kind != "collection-leaf" || page.rows.len() > PAGE_ROWS {
         return None;

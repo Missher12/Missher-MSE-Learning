@@ -1,5 +1,13 @@
 # 发布记录
 
+## 3.0.0
+
+Rust 引擎负责学习结算、证据处理、历史迁移判断、召回预算、实验提案与调度。按启动、学习服务、实验与召回页读取拆分四个 WebAssembly 模块。仍从 DSH 安装同一插件，沿用原配置、学习库格式 6、两代清单检查和手动实验入口。
+
+升级前请备份学习库与单独的实验记录。新引擎能核对已登记的旧记录，旧版可能拒绝 3.0.0 新增的实验记录。请在副本上验证降级。
+
+[安装包](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v3.0.0/missher-dsh-mse-learning-3.0.0.tgz) · [SHA-256](https://github.com/Missher12/Missher-MSE-Learning/releases/download/v3.0.0/SHA256SUMS) · [实验说明](docs/RSI-CHECK.md) · [验证范围](VALIDATION.md)
+
 ## 2.0.7
 
 **2.0.7 实测** · 与 v2.0.6 对照，在 2.4 万条记录的测试库中进行预热后召回，从 68.02 毫秒变为 57.06 毫秒，耗时减少 16.1%。 测试平台为 Intel Mac。

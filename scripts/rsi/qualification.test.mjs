@@ -22,7 +22,16 @@ test('a release with the same selector must still establish a gain on its curren
     const compatible=verifyRecallQualification(copy)
     assert.equal(compatible.ok,true)
     // The current release registers ITS OWN reviewed tuple; the frozen identity above is unchanged.
-    assert.equal(compatible.compatibility,'capped-recall-counts-v1')
+    assert.equal(compatible.compatibility,'rust-mse-core-v1')
+    // Source, executable bundle and lazy kernels must all belong to this build.
+    for(const key of ['rebuild/launch.mjs','src/portable/src/recall.mjs',
+      'src/portable/rebuild/evolution.mjs','rebuild/mse-core.wasm',
+      'rebuild/mse-laboratory.wasm','rebuild/mse-service.wasm','rebuild/recall-entry-page.wasm']){
+      const file=join(copy,key),bytes=readFileSync(file)
+      writeFileSync(file,Buffer.concat([bytes,Buffer.of(10)]))
+      assert.equal(verifyRecallQualification(copy).reason,'source_digest',key)
+      writeFileSync(file,bytes)
+    }
     const analyzer=join(copy,'src/recall.mjs')
     const reviewed=readFileSync(analyzer,'utf8')
     writeFileSync(analyzer,reviewed+'\n')

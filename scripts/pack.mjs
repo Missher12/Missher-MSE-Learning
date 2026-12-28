@@ -7,8 +7,6 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const recallQualification = verifyRecallQualification(root)
-if (!recallQualification.ok) throw new Error(`stale_recall_qualification:${recallQualification.reason}`)
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 // `--dsh-only` remains a tolerated compatibility flag: unknown arguments are simply ignored, and a
 // DSH candidate is the only thing this script builds now (the Hermes adapter exited the public tree).
@@ -20,7 +18,13 @@ mkdirSync(dist, { recursive: true })
 if (readdirSync(dist).some(name => name.endsWith('.tgz') || name.endsWith('.tar.gz') || name === 'candidate-manifest.json')) {
   throw new Error('candidate_exists: preserve prior artifacts; build from a fresh isolated source copy')
 }
+// Refuse a duplicate destination before linking or compiling. A source
+// change must pass the frozen selector replay and the normal Cargo checks.
+execFileSync(process.execPath,[join(root,'scripts','link-engine.mjs'),'--check'],{cwd:root,stdio:'inherit'})
+execFileSync(process.execPath, [join(root, 'scripts', 'build-mse-core.mjs')], { cwd: root, stdio: 'inherit' })
 execFileSync(process.execPath, [join(root, 'scripts', 'build-recall-wasm.mjs')], { cwd: root, stdio: 'inherit' })
+const recallQualification = verifyRecallQualification(root)
+if (!recallQualification.ok) throw new Error(`stale_recall_qualification:${recallQualification.reason}`)
 const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024,
   env: { ...process.env, COPYFILE_DISABLE: '1' } })
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex')

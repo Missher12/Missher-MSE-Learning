@@ -1,3 +1,4 @@
+import {kernel} from '../rebuild/mse-core.mjs'
 import { createHash } from 'node:crypto'
 import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, unlinkSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -129,7 +130,7 @@ function writeSnapshotBundle(root, manifestBytes, output) {
 function readSnapshotBundle(input) {
   const store = new MemoryStore({ stateRoot: input })
   const snapshot = store.readSnapshot()
-  if (!snapshot.exists || ![5, 6].includes(snapshot.doc.format) || snapshot.bytes === null) fail('invalid_memory')
+  if (!kernel().bundle_readable(snapshot.exists,snapshot.doc.format,snapshot.bytes!==null)) fail('invalid_memory')
   const manifest = JSON.parse(snapshot.bytes.toString('utf8'))
   // Read and validate every exact audit body, not only the legacy 96-row projection.
   const requests = scanRequests(store).total
@@ -221,6 +222,13 @@ function exportSnapshot(stateRoot, output) {
   })
 }
 
+function checkTarget(dir=true,link=false,owner=true,exists=false,extra=0) {
+  const reason=kernel().target_gate(dir,link,owner,exists,extra)
+  if(reason){
+    progress.phase='rejected'
+    fail(reason===1?'invalid_store':'state_unavailable')
+  }
+}
 function preflightRecoveryTarget(stateRoot) {
   let target
   try { target = lstatSync(stateRoot) }
@@ -230,21 +238,12 @@ function preflightRecoveryTarget(stateRoot) {
     throw error
   }
   const uid = typeof process.getuid === 'function' ? process.getuid() : undefined
-  if (target.isSymbolicLink() || !target.isDirectory()) {
-    progress.phase = 'rejected'
-    fail('invalid_store')
-  }
-  if (process.platform !== 'win32' && (typeof uid !== 'number' || target.uid !== uid)) {
-    progress.phase = 'rejected'
-    fail('state_unavailable')
-  }
+  checkTarget(target.isDirectory(),target.isSymbolicLink(),
+    process.platform==='win32'||(typeof uid==='number'&&target.uid===uid))
   let children
   try { children = readdirSync(stateRoot) }
   catch (error) { progress.phase = 'rejected'; throw error }
-  if (children.length > 0) {
-    progress.phase = 'rejected'
-    fail('invalid_store')
-  }
+  checkTarget(true,false,true,false,children.length)
 }
 
 function archiveRetired(stateRoot, output, ids) {
@@ -292,8 +291,9 @@ function recoverCopy(input, stateRoot) {
   let inputStat
   try { inputStat = lstatSync(input) }
   catch (error) { throw error }
-  if (inputStat.isSymbolicLink()) fail('invalid_store')
-  if (inputStat.isDirectory()) return recoverBundleCopy(input, stateRoot)
+  const mode=kernel().recovery_input(inputStat.isSymbolicLink(),inputStat.isDirectory())
+  if(!mode)fail('invalid_store')
+  if(mode===2)return recoverBundleCopy(input,stateRoot)
   const bytes = readBoundedMemoryFileBytes(input, MAX_STORE_BYTES)
   let source
   try { source = decodeMemoryDocument(bytes); validateDoc(source) }
@@ -304,9 +304,9 @@ function recoverCopy(input, stateRoot) {
   preflightRecoveryTarget(stateRoot)
   const store = new MemoryStore({ stateRoot })
   const result = store.transaction((destination, current) => {
-    if (current.exists) { progress.phase = 'rejected'; fail('state_unavailable') }
+    checkTarget(true,false,true,current.exists)
     const extra = readdirSync(store.root).filter(name => name !== '.memory-v1.lock')
-    if (extra.length > 0) { progress.phase = 'rejected'; fail('invalid_store') }
+    checkTarget(true,false,true,false,extra.length)
     for (const key of Object.keys(destination)) delete destination[key]
     Object.assign(destination, source)
     progress.targetAttempted = true
@@ -325,33 +325,44 @@ function recoverBundleCopy(input, stateRoot) {
   preflightRecoveryTarget(stateRoot)
   const targetRoot = prepareMemoryDirectory(stateRoot)
   const createdObjects = []
-  let manifestCommitted = false
+  const api=kernel()
   withMemoryStoreLock(targetRoot, () => {
-    try {
-      const extra = readdirSync(targetRoot).filter(name => name !== '.memory-v1.lock')
-      if (extra.length > 0) { progress.phase = 'rejected'; fail('invalid_store') }
-      for (const name of bundle.objects) {
-        const path = join(targetRoot, name)
-        writeExclusiveMemorySnapshot(path, readBundleObject(bundle.root, name), { syncDirectory: false })
-        createdObjects.push({ path, identity: lstatSync(path) })
-      }
-      syncMemoryDirectory(targetRoot)
-      progress.targetAttempted = true
-      progress.phase = 'target_commit'
-      commitMemoryFile(join(targetRoot, 'memory-v1.json'), bundle.manifestBytes)
-      manifestCommitted = true
-    } catch (error) {
-      // Keep the target lease until cleanup so no writer can reference the staged objects.
-      if (!manifestCommitted && error?.committed !== true) {
-        for (const { path, identity } of createdObjects) {
-          try {
-            const current = lstatSync(path)
-            if (!current.isSymbolicLink() && current.isFile() && sameIdentity(identity, current)) unlinkSync(path)
-          } catch {}
+    let cursor=0, published=false, step=0, failure, failed=false
+    // Keep the writer lease across the entire plan, including cleanup.
+    // Only objects created by this operation and still identical may be removed.
+    try{
+      const extra=readdirSync(targetRoot).filter(name=>name!=='.memory-v1.lock')
+      checkTarget(true,false,true,false,extra.length)
+    }catch(error){failure=error;failed=true}
+    for(;;){
+      step=api.recover_step(step,failed?createdObjects.length:bundle.objects.length-cursor,failed,published)
+      if(step===4)return
+      if(step===7)throw failure
+      try{
+        switch(step){
+          case 1:{
+            const name=bundle.objects[cursor++],path=join(targetRoot,name)
+            writeExclusiveMemorySnapshot(path,readBundleObject(bundle.root,name),{syncDirectory:false})
+            createdObjects.push({path,identity:lstatSync(path)})
+            break
+          }
+          case 2: case 6: syncMemoryDirectory(targetRoot);break
+          case 3:
+            progress.targetAttempted=true
+            progress.phase='target_commit'
+            commitMemoryFile(join(targetRoot,'memory-v1.json'),bundle.manifestBytes)
+            published=true
+            break
+          case 5:{
+            const {path,identity}=createdObjects.pop(),current=lstatSync(path)
+            if(api.recovery_discard(published,current.isFile(),current.isSymbolicLink(),sameIdentity(identity,current)))unlinkSync(path)
+            break
+          }
+          default: fail('invalid_store')
         }
-        try { syncMemoryDirectory(targetRoot) } catch {}
+      }catch(error){
+        if(!failed){failed=true;failure=error;published=error?.committed===true}
       }
-      throw error
     }
   })
   progress.target = { committed: true, durable: true }

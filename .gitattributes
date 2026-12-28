@@ -1,0 +1,5 @@
+# The journal revision and frozen replay checks hash source bytes.
+* text=auto eol=lf
+*.wasm binary
+*.png binary
+*.webp binary

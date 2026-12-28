@@ -1,6 +1,6 @@
 {
   "name": "@missher/dsh-mse-learning",
-  "version": "2.0.7",
+  "version": "3.0.0",
   "description": "Native DSH learning from corrections and concrete failures, with adaptive recall evidence and activity history.",
   "type": "module",
   "private": true,
@@ -30,6 +30,8 @@
     "rebuild/client.js",
     "rebuild/config.mjs",
     "rebuild/dsh.mjs",
+    "rebuild/launch.mjs",
+    "rebuild/mse-projection.mjs",
     "rebuild/engine.mjs",
     "rebuild/self-improve.mjs",
     "rebuild/session-observation.mjs",
@@ -71,6 +73,12 @@
     "rebuild/evolution.mjs",
     "rebuild/llm.mjs",
     "rebuild/memory.mjs",
+    "rebuild/mse-core.wasm",
+    "rebuild/mse-laboratory.wasm",
+    "rebuild/mse-service.wasm",
+    "rebuild/kernel-hash.mjs",
+    "rebuild/mse-core.mjs",
+    "rebuild/rust-compat.mjs",
     "rebuild/idle-tidy.mjs",
     "rebuild/mid-turn-recall.mjs",
     "rebuild/mid-turn-selection.mjs",
@@ -160,6 +168,11 @@
     "pack:local": "node scripts/pack.mjs --dsh-only",
     "pack:dsh": "node scripts/pack.mjs --dsh-only",
     "verify:package": "node scripts/verify-package.mjs",
-    "build:rust": "node scripts/build-recall-wasm.mjs"
+    "build:rust": "node scripts/build-recall-wasm.mjs && node scripts/build-mse-core.mjs",
+    "build:engine": "node scripts/link-engine.mjs",
+    "verify:engine": "node scripts/link-engine.mjs --check"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

@@ -1,3 +1,5 @@
+import {cooperate} from './mse-core.mjs'
+import {assertReplayPair} from './rust-compat.mjs'
 // Only the isolated self-check uses this historical feedback. No permission
 // to adopt a new suite is encoded by a negative receipt.
 import {createHash} from 'node:crypto'
@@ -15,21 +17,13 @@ export function recheck({guard=()=>{},record=data}={}){
   guard()
   assert.equal(digest(record),pinned)
   const source=['critic.mjs','self-improve.mjs'].map(file=>sha(readFileSync(new URL(file,import.meta.url))))
-  assert.deepEqual(source,record.hashes)
+  assertReplayPair('critic',record.hashes,source)
   const fixed=fixedSuite()
   assert.equal(digest(fixed),record.base)
-  const observations=[{target:'attribution',id:'self-check',outcome:'gap'}]
-  const feedback=[]
-  for(const {feedback:item,fingerprint} of record.history){
-    assert.equal(item.id,'external-'+fingerprint)
-    assert.equal(item.action,plan({observations,feedback}).proposal?.action)
-    assert.ok(item.verified&&['unchanged','regressed'].includes(item.result))
-    feedback.push(item)
-  }
-  const next=plan({observations,feedback})
-  const blocked=next.policy.actions.filter(a=>a.blocked).map(a=>a.action)
-  const duplicate=record.history.find(r=>r.feedback.action===next.proposal?.action)
-  assert.ok(blocked.length&&(!next.proposal||duplicate))
+  const review=cooperate(28,{history:record.history,witnesses:record.witnesses.length},(op,input)=>{
+    if(op!==42)throw Error('mse_unexpected_request')
+    return plan(input)
+  })
   for(const test of record.witnesses){
     guard()
     const output=plan(structuredClone(test.input))
@@ -40,9 +34,7 @@ export function recheck({guard=()=>{},record=data}={}){
   const result=probe(report)
   assert.deepEqual(result.failures,[])
   guard()
-  const review={blocked,repeated:duplicate?.fingerprint??null,witnesses:record.witnesses.length,
-    selected:'fixed',proposal:next.proposal?.action??null}
-  const summary='上轮换题漏掉原有故障，已拒绝。'+(duplicate?'其余方案已测过，跳过重复搜索。':'没有可用的新方案。')+
+  const summary='上轮换题漏掉原有故障，已拒绝。'+(review.repeated!==null?'其余方案已测过，跳过重复搜索。':'没有可用的新方案。')+
     '复核通过 '+review.witnesses+' 个反例，保留原有 48 道自检题。未写入学习库。'
   return {report,result,review,summary}
 }
